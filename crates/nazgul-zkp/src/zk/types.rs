@@ -129,13 +129,24 @@ impl Default for ZkRingSignature {
 pub struct RingProof {
     pub(crate) leaf_index: usize,
     pub(crate) siblings: Vec<[u8; 32]>,
+    pub(crate) path_len: usize,
 }
 
 impl RingProof {
     pub fn new(leaf_index: usize, siblings: Vec<[u8; 32]>) -> Self {
+        let path_len = siblings.len();
         Self {
             leaf_index,
             siblings,
+            path_len,
+        }
+    }
+
+    pub fn with_path_len(leaf_index: usize, siblings: Vec<[u8; 32]>, path_len: usize) -> Self {
+        Self {
+            leaf_index,
+            siblings,
+            path_len,
         }
     }
 
@@ -145,6 +156,10 @@ impl RingProof {
 
     pub fn siblings(&self) -> &[[u8; 32]] {
         &self.siblings
+    }
+
+    pub fn path_len(&self) -> usize {
+        self.path_len
     }
 
     #[cfg(feature = "halo2")]

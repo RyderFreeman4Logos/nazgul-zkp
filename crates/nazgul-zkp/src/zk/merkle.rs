@@ -6,6 +6,7 @@ use sha3::{Digest, Sha3_256};
 
 use crate::error::ZkRingError;
 
+use super::constants::MERKLE_DEPTH;
 use super::types::{PublicKey, RingCommitment, RingProof};
 
 /// Hashes the entire ring into a single Poseidon root.
@@ -28,7 +29,11 @@ pub fn prove_membership(
     }
 
     let levels = build_levels(members).expect("non-empty ring has levels");
-    let mut siblings = Vec::with_capacity(levels.len().saturating_sub(1));
+    let mut siblings = Vec::with_capacity(MERKLE_DEPTH);
+    let depth = levels.len().saturating_sub(1);
+    if depth > MERKLE_DEPTH {
+        return Err(ZkRingError::InvalidInput("ring exceeds supported depth"));
+    }
     let mut idx = index;
 
     for level in &levels[..levels.len() - 1] {
@@ -37,8 +42,12 @@ pub fn prove_membership(
         idx >>= 1;
     }
 
+    while siblings.len() < MERKLE_DEPTH {
+        siblings.push([0u8; 32]);
+    }
+
     let root = RingCommitment::from_bytes(fp_to_bytes(levels.last().unwrap()[0]));
-    Ok((root, RingProof::new(index, siblings)))
+    Ok((root, RingProof::with_path_len(index, siblings, depth)))
 }
 
 /// Verifies the provided authentication path using the same Poseidon hash.
@@ -50,7 +59,11 @@ pub fn verify_membership(root: &RingCommitment, member: &PublicKey, proof: &Ring
     let mut hash = hash_leaf(member);
     let mut idx = proof.leaf_index();
 
-    for sibling in proof.siblings() {
+    for sibling in proof
+        .siblings()
+        .iter()
+        .take(proof.path_len().min(MERKLE_DEPTH))
+    {
         let sibling_fp = bytes_to_field(sibling);
         if idx & 1 == 0 {
             hash = hash_internal(hash, sibling_fp);
