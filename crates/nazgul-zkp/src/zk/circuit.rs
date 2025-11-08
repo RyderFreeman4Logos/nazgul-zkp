@@ -6,20 +6,42 @@
 //! ConstraintSystem implementation.
 
 #[cfg(feature = "halo2")]
+use pasta_curves::Fp;
+
+#[cfg(feature = "halo2")]
 pub struct ZkRingCircuit<'a> {
     pub message_digest: [u8; 32],
     pub link_tag: Option<[u8; 32]>,
-    pub witness: Option<&'a [u8]>,
+    pub ring_root: [u8; 32],
+    pub membership_path: Option<&'a [(Fp, bool)]>,
+    pub signer_pubkey: Option<[u8; 32]>,
 }
 
 #[cfg(feature = "halo2")]
 impl<'a> ZkRingCircuit<'a> {
-    pub fn new(message_digest: [u8; 32]) -> Self {
+    pub fn new(message_digest: [u8; 32], ring_root: [u8; 32]) -> Self {
         Self {
             message_digest,
             link_tag: None,
-            witness: None,
+            ring_root,
+            membership_path: None,
+            signer_pubkey: None,
         }
+    }
+
+    pub fn with_link_tag(mut self, tag: [u8; 32]) -> Self {
+        self.link_tag = Some(tag);
+        self
+    }
+
+    pub fn with_membership_path(mut self, path: &'a [(Fp, bool)]) -> Self {
+        self.membership_path = Some(path);
+        self
+    }
+
+    pub fn with_signer_pubkey(mut self, pk: [u8; 32]) -> Self {
+        self.signer_pubkey = Some(pk);
+        self
     }
 }
 
