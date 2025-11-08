@@ -160,7 +160,7 @@ impl RingProof {
 }
 
 #[cfg(feature = "halo2")]
-fn field_from_bytes(bytes: &[u8; 32]) -> Fp {
+pub(crate) fn field_from_bytes(bytes: &[u8; 32]) -> Fp {
     let mut repr = <Fp as PrimeField>::Repr::default();
     repr.copy_from_slice(bytes);
     Fp::from_repr(repr).unwrap_or_else(|| Fp::ZERO)

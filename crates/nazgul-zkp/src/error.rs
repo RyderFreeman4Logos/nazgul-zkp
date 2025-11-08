@@ -23,4 +23,7 @@ pub enum ZkRingError {
     Unimplemented(&'static str),
     #[error("invalid ring input: {0}")]
     InvalidInput(&'static str),
+    #[cfg(feature = "halo2")]
+    #[error("halo2 error: {0}")]
+    Halo2(String),
 }

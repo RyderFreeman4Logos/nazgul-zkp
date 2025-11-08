@@ -3,6 +3,13 @@ use crate::zk::merkle::{self, prove_membership, verify_membership};
 use crate::zk::types::{
     DomainTag, LinkTag, PublicKey, RingCommitment, RingProof, SigningKey, ZkRingSignature,
 };
+#[cfg(feature = "halo2")]
+use sha3::{Digest, Sha3_256};
+
+#[cfg(feature = "halo2")]
+use crate::halo2;
+#[cfg(feature = "halo2")]
+use crate::zk::types::field_from_bytes;
 
 /// Computes the commitment that represents the current ring membership set.
 ///
@@ -50,8 +57,32 @@ impl<'a> RingSigner<'a> {
 
 #[cfg(feature = "halo2")]
 pub fn ring_sign(ctx: RingSigner<'_>) -> Result<ZkRingSignature, ZkRingError> {
-    let _ = ctx;
-    Err(ZkRingError::Unimplemented("ring_sign"))
+    let index = ctx
+        .member_index
+        .ok_or(ZkRingError::InvalidInput("member_index is required"))?;
+
+    let (ring_root, membership_proof) = ring_membership_proof(ctx.members, index)?;
+
+    let mut hasher = Sha3_256::new();
+    hasher.update(ctx.message);
+    let digest = hasher.finalize();
+    let mut message_digest = [0u8; 32];
+    message_digest.copy_from_slice(&digest);
+
+    let link_tag = derive_link_tag(&ctx.signing_key, ctx.domain);
+    let halo2_proof = halo2::prove_link_tag(
+        field_from_bytes(&message_digest),
+        field_from_bytes(link_tag.as_bytes()),
+    )
+    .map_err(|err| ZkRingError::Halo2(err.to_string()))?;
+
+    Ok(ZkRingSignature {
+        proof: halo2_proof.bytes,
+        ring_root,
+        message_digest,
+        link_tag: Some(link_tag),
+        membership_proof: Some(membership_proof),
+    })
 }
 
 #[cfg(not(feature = "halo2"))]
