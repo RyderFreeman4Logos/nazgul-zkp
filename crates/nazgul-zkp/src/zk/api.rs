@@ -1,17 +1,17 @@
 use crate::error::ZkRingError;
-#[cfg(feature = "halo2")]
-use crate::zk::circuit::ZkRingCircuit;
 use crate::zk::merkle::{self, prove_membership, verify_membership};
 use crate::zk::types::{
     DomainTag, LinkTag, PublicKey, RingCommitment, RingProof, SigningKey, ZkRingSignature,
 };
-#[cfg(feature = "halo2")]
-use sha3::{Digest, Sha3_256};
 
 #[cfg(feature = "halo2")]
 use crate::halo2;
 #[cfg(feature = "halo2")]
+use crate::zk::circuit::ZkRingCircuit;
+#[cfg(feature = "halo2")]
 use crate::zk::types::field_from_bytes;
+#[cfg(feature = "halo2")]
+use sha3::{Digest, Sha3_256};
 
 /// Computes the commitment that represents the current ring membership set.
 ///
@@ -72,12 +72,12 @@ pub fn ring_sign(ctx: RingSigner<'_>) -> Result<ZkRingSignature, ZkRingError> {
     message_digest.copy_from_slice(&digest);
 
     let link_tag = derive_link_tag(&ctx.signing_key, ctx.domain);
+
     let membership_path = membership_proof.to_field_path();
-    let circuit = ZkRingCircuit::new(message_digest, *ring_root.as_bytes())
+    let _circuit = ZkRingCircuit::new(message_digest, *ring_root.as_bytes())
         .with_link_tag(*link_tag.as_bytes())
         .with_signer_pubkey(*ctx.members[index].as_bytes())
         .with_membership_path(&membership_path);
-    let _ = circuit; // placeholder until full Halo2 circuit is wired up
 
     let halo2_proof = halo2::prove_link_tag(
         field_from_bytes(&message_digest),
