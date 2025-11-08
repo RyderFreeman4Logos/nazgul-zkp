@@ -17,6 +17,7 @@ use halo2_proofs::{
 };
 
 use crate::zk::circuit::ZkRingCircuit;
+use crate::zk::constants::MERKLE_DEPTH;
 use crate::zk::types::field_from_bytes;
 use rand::rngs::OsRng;
 use thiserror::Error;
@@ -166,6 +167,9 @@ pub fn prove_witness(inputs: &ZkRingCircuit) -> Result<Proof, Halo2Error> {
     let link_tag = inputs
         .link_tag
         .ok_or(Halo2Error::MissingWitness("link_tag"))?;
+    if inputs.membership_path.len() != MERKLE_DEPTH {
+        return Err(Halo2Error::MissingWitness("membership_path depth"));
+    }
     prove_link_tag(
         field_from_bytes(&inputs.message_digest),
         field_from_bytes(&link_tag),
@@ -176,6 +180,9 @@ pub fn verify_witness(inputs: &ZkRingCircuit, proof: &Proof) -> Result<(), Halo2
     let link_tag = inputs
         .link_tag
         .ok_or(Halo2Error::MissingWitness("link_tag"))?;
+    if inputs.membership_path.len() != MERKLE_DEPTH {
+        return Err(Halo2Error::MissingWitness("membership_path depth"));
+    }
     verify_link_tag(
         field_from_bytes(&inputs.message_digest),
         field_from_bytes(&link_tag),

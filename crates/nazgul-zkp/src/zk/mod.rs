@@ -21,6 +21,7 @@
 
 pub mod api;
 pub mod circuit;
+pub mod constants;
 pub mod ecc;
 pub mod merkle;
 pub mod types;

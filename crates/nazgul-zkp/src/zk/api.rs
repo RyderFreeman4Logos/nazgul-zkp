@@ -1,4 +1,6 @@
 use crate::error::ZkRingError;
+#[cfg(feature = "halo2")]
+use crate::zk::constants::MERKLE_DEPTH;
 use crate::zk::merkle::{self, prove_membership, verify_membership};
 use crate::zk::types::{
     DomainTag, LinkTag, PublicKey, RingCommitment, RingProof, SigningKey, ZkRingSignature,
@@ -71,7 +73,7 @@ pub fn ring_sign(ctx: RingSigner<'_>) -> Result<ZkRingSignature, ZkRingError> {
 
     let link_tag = derive_link_tag(&ctx.signing_key, ctx.domain);
 
-    let membership_path = membership_proof.to_field_path();
+    let membership_path = membership_proof.to_field_path_of_depth(MERKLE_DEPTH);
     let circuit = ZkRingCircuit::new(message_digest, *ring_root.as_bytes())
         .with_link_tag(*link_tag.as_bytes())
         .with_signer_pubkey(*ctx.members[index].as_bytes())
@@ -123,7 +125,7 @@ pub fn ring_verify(sig: &ZkRingSignature, message: &[u8]) -> Result<(), ZkRingEr
         return Err(ZkRingError::InvalidInput("message mismatch"));
     }
 
-    let membership_path = membership.to_field_path();
+    let membership_path = membership.to_field_path_of_depth(MERKLE_DEPTH);
     let circuit = ZkRingCircuit::new(sig.message_digest, *sig.ring_root.as_bytes())
         .with_link_tag(*link_tag.as_bytes())
         .with_signer_pubkey(*signer_pk.as_bytes())
