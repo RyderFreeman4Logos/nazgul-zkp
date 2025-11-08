@@ -113,3 +113,27 @@ impl Default for ZkRingSignature {
         Self::empty()
     }
 }
+
+/// Merkle authentication path for a ring member.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RingProof {
+    pub(crate) leaf_index: usize,
+    pub(crate) siblings: Vec<[u8; 32]>,
+}
+
+impl RingProof {
+    pub fn new(leaf_index: usize, siblings: Vec<[u8; 32]>) -> Self {
+        Self {
+            leaf_index,
+            siblings,
+        }
+    }
+
+    pub fn leaf_index(&self) -> usize {
+        self.leaf_index
+    }
+
+    pub fn siblings(&self) -> &[[u8; 32]] {
+        &self.siblings
+    }
+}

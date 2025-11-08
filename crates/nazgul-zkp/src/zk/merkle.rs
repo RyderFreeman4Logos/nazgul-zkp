@@ -4,48 +4,96 @@ use pasta_curves::Fp;
 use pasta_curves::group::ff::{Field, PrimeField};
 use sha3::{Digest, Sha3_256};
 
-use super::types::{PublicKey, RingCommitment};
+use crate::error::ZkRingError;
 
-/// Hashes the entire ring into a single Poseidon root.  The tree is a simple
-/// binary Merkle tree with Poseidon (width=3, rate=2) internal nodes.  Leaves
-/// are derived from public keys via SHA3-256 before being injected into the
-/// Pasta Fp field.
+use super::types::{PublicKey, RingCommitment, RingProof};
+
+/// Hashes the entire ring into a single Poseidon root.
 pub fn commit_ring(members: &[PublicKey]) -> RingCommitment {
+    build_levels(members)
+        .map(|levels| RingCommitment::from_bytes(fp_to_bytes(levels.last().unwrap()[0])))
+        .unwrap_or_else(RingCommitment::zero)
+}
+
+/// Produces the Merkle root and authentication path for the member at `index`.
+pub fn prove_membership(
+    members: &[PublicKey],
+    index: usize,
+) -> Result<(RingCommitment, RingProof), ZkRingError> {
+    if members.is_empty() {
+        return Err(ZkRingError::InvalidInput("ring cannot be empty"));
+    }
+    if index >= members.len() {
+        return Err(ZkRingError::InvalidInput("member index out of range"));
+    }
+
+    let levels = build_levels(members).expect("non-empty ring has levels");
+    let mut siblings = Vec::with_capacity(levels.len().saturating_sub(1));
+    let mut idx = index;
+
+    for level in &levels[..levels.len() - 1] {
+        let sibling_idx = idx ^ 1;
+        siblings.push(fp_to_bytes(level[sibling_idx]));
+        idx >>= 1;
+    }
+
+    let root = RingCommitment::from_bytes(fp_to_bytes(levels.last().unwrap()[0]));
+    Ok((root, RingProof::new(index, siblings)))
+}
+
+/// Verifies the provided authentication path using the same Poseidon hash.
+pub fn verify_membership(root: &RingCommitment, member: &PublicKey, proof: &RingProof) -> bool {
+    if proof.siblings().is_empty() && proof.leaf_index() != 0 {
+        return false;
+    }
+
+    let mut hash = hash_leaf(member);
+    let mut idx = proof.leaf_index();
+
+    for sibling in proof.siblings() {
+        let sibling_fp = bytes_to_field(sibling);
+        if idx & 1 == 0 {
+            hash = hash_internal(hash, sibling_fp);
+        } else {
+            hash = hash_internal(sibling_fp, hash);
+        }
+        idx >>= 1;
+    }
+
+    fp_to_bytes(hash) == *root.as_bytes()
+}
+
+fn build_levels(members: &[PublicKey]) -> Option<Vec<Vec<Fp>>> {
+    if members.is_empty() {
+        return None;
+    }
+
     let mut leaves: Vec<Fp> = members.iter().map(hash_leaf).collect();
-    if leaves.is_empty() {
-        return RingCommitment::zero();
-    }
+    let padded_len = leaves.len().next_power_of_two();
+    leaves.resize(padded_len, Fp::ZERO);
 
-    // Pad to a power of two so the tree is balanced.  Empty slots are treated
-    // as zero hashes, which is fine because Poseidon is collision-resistant.
-    while leaves.len() & (leaves.len() - 1) != 0 {
-        leaves.push(Fp::ZERO);
-    }
-
-    let mut level = leaves;
-    while level.len() > 1 {
-        let mut next = Vec::with_capacity(level.len().div_ceil(2));
-        for chunk in level.chunks(2) {
+    let mut levels = vec![leaves];
+    while levels.last().unwrap().len() > 1 {
+        let current = levels.last().unwrap();
+        let mut next = Vec::with_capacity(current.len().div_ceil(2));
+        for chunk in current.chunks(2) {
             let left = chunk[0];
             let right = if chunk.len() == 2 { chunk[1] } else { Fp::ZERO };
             next.push(hash_internal(left, right));
         }
-        if next.len() > 1 && next.len() & 1 == 1 {
+        if next.len() & 1 == 1 && next.len() > 1 {
             next.push(Fp::ZERO);
         }
-        level = next;
+        levels.push(next);
     }
 
-    RingCommitment::from_bytes(fp_to_bytes(level[0]))
+    Some(levels)
 }
 
 fn hash_leaf(pk: &PublicKey) -> Fp {
-    // Hash the public key bytes to random-looking data, ensuring we have a
-    // uniform-ish field element even if the key is not already a Pasta point.
     let mut hasher = Sha3_256::new();
     hasher.update(pk.as_bytes());
     let digest = hasher.finalize();
-
     bytes_to_field(&digest)
 }
 
