@@ -338,6 +338,7 @@ dependencies = [
  "bs58",
  "curve25519-dalek",
  "halo2_gadgets",
+ "halo2_poseidon",
  "halo2_proofs",
  "pasta_curves",
  "rand",
