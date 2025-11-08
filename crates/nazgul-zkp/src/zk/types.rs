@@ -5,6 +5,10 @@ use pasta_curves::{
     Fp,
     group::ff::{Field, PrimeField},
 };
+#[cfg(feature = "halo2")]
+use rand_chacha::ChaCha20Rng;
+#[cfg(feature = "halo2")]
+use rand_core::SeedableRng;
 
 /// Fixed-size wrapper around a compressed public key.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -167,7 +171,7 @@ impl RingProof {
         let mut path = Vec::with_capacity(depth);
         for level in 0..depth {
             let sibling = if level < self.siblings.len() {
-                field_from_bytes(&self.siblings[level])
+                field_from_canonical_bytes(&self.siblings[level])
             } else {
                 Fp::ZERO
             };
@@ -179,7 +183,15 @@ impl RingProof {
 }
 
 #[cfg(feature = "halo2")]
-pub(crate) fn field_from_bytes(bytes: &[u8; 32]) -> Fp {
+pub(crate) fn field_from_hash_bytes(bytes: &[u8; 32]) -> Fp {
+    let mut seed = [0u8; 32];
+    seed.copy_from_slice(bytes);
+    let mut rng = ChaCha20Rng::from_seed(seed);
+    Fp::random(&mut rng)
+}
+
+#[cfg(feature = "halo2")]
+pub(crate) fn field_from_canonical_bytes(bytes: &[u8; 32]) -> Fp {
     let mut repr = <Fp as PrimeField>::Repr::default();
     repr.copy_from_slice(bytes);
     Fp::from_repr(repr).unwrap_or_else(|| Fp::ZERO)

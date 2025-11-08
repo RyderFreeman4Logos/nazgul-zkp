@@ -9,6 +9,7 @@ fn ring_commit_rejects_empty_set() {
     assert!(result.is_err());
 }
 
+#[cfg(not(feature = "halo2"))]
 #[test]
 fn placeholder_sign_flow_is_callable() {
     let pk = PublicKey::from_bytes([1u8; 32]);
@@ -20,6 +21,30 @@ fn placeholder_sign_flow_is_callable() {
 
     let verify_err = ring_verify(&Default::default(), b"msg").unwrap_err();
     assert!(verify_err.to_string().contains("operation"));
+}
+
+#[cfg(feature = "halo2")]
+#[test]
+fn halo2_ring_sign_and_verify() {
+    let members: Vec<_> = (0..4)
+        .map(|i| {
+            let mut bytes = [0u8; 32];
+            bytes[0] = i as u8;
+            PublicKey::from_bytes(bytes)
+        })
+        .collect();
+    let sk = SigningKey::from_bytes([42u8; 32]);
+    let ctx = RingSigner::new(sk, &members, b"zk-msg")
+        .with_domain(DomainTag::new(*b"domain-for-tests"))
+        .with_member_index(2);
+
+    let signature = ring_sign(ctx).expect("proof should be created");
+    assert_ne!(
+        signature.message_digest,
+        *signature.link_tag.as_ref().expect("link tag").as_bytes()
+    );
+    ring_verify(&signature, b"zk-msg").expect("valid proof verifies");
+    assert!(ring_verify(&signature, b"tampered").is_err());
 }
 
 #[test]

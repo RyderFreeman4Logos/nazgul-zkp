@@ -12,7 +12,12 @@ use super::types::{PublicKey, RingCommitment, RingProof};
 /// Hashes the entire ring into a single Poseidon root.
 pub fn commit_ring(members: &[PublicKey]) -> RingCommitment {
     build_levels(members)
-        .map(|levels| RingCommitment::from_bytes(fp_to_bytes(levels.last().unwrap()[0])))
+        .map(|levels| {
+            let depth = levels.len().saturating_sub(1);
+            let missing = MERKLE_DEPTH.saturating_sub(depth);
+            let root = extend_root(levels.last().unwrap()[0], missing);
+            RingCommitment::from_bytes(fp_to_bytes(root))
+        })
         .unwrap_or_else(RingCommitment::zero)
 }
 
@@ -46,8 +51,13 @@ pub fn prove_membership(
         siblings.push([0u8; 32]);
     }
 
-    let root = RingCommitment::from_bytes(fp_to_bytes(levels.last().unwrap()[0]));
-    Ok((root, RingProof::with_path_len(index, siblings, depth)))
+    let missing = MERKLE_DEPTH.saturating_sub(depth);
+    let root_val = extend_root(levels.last().unwrap()[0], missing);
+    let root = RingCommitment::from_bytes(fp_to_bytes(root_val));
+    Ok((
+        root,
+        RingProof::with_path_len(index, siblings, MERKLE_DEPTH),
+    ))
 }
 
 /// Verifies the provided authentication path using the same Poseidon hash.
@@ -103,7 +113,7 @@ fn build_levels(members: &[PublicKey]) -> Option<Vec<Vec<Fp>>> {
     Some(levels)
 }
 
-fn hash_leaf(pk: &PublicKey) -> Fp {
+pub(crate) fn hash_leaf(pk: &PublicKey) -> Fp {
     let mut hasher = Sha3_256::new();
     hasher.update(pk.as_bytes());
     let digest = hasher.finalize();
@@ -116,6 +126,13 @@ fn hash_internal(left: Fp, right: Fp) -> Fp {
 
 fn poseidon_hash<const L: usize>(message: [Fp; L]) -> Fp {
     Hash::<Fp, P128Pow5T3, ConstantLength<L>, 3, 2>::init().hash(message)
+}
+
+fn extend_root(mut root: Fp, extra_levels: usize) -> Fp {
+    for _ in 0..extra_levels {
+        root = hash_internal(root, Fp::ZERO);
+    }
+    root
 }
 
 fn bytes_to_field(bytes: &[u8]) -> Fp {

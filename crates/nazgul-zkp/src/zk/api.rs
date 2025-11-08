@@ -4,6 +4,7 @@ use crate::zk::constants::MERKLE_DEPTH;
 use crate::zk::merkle::{self, prove_membership, verify_membership};
 use crate::zk::types::{
     DomainTag, LinkTag, PublicKey, RingCommitment, RingProof, SigningKey, ZkRingSignature,
+    field_from_canonical_bytes, field_from_hash_bytes,
 };
 
 #[cfg(feature = "halo2")]
@@ -76,7 +77,7 @@ pub fn ring_sign(ctx: RingSigner<'_>) -> Result<ZkRingSignature, ZkRingError> {
     let membership_path = membership_proof.to_field_path_of_depth(MERKLE_DEPTH);
     let circuit = ZkRingCircuit::new(message_digest, *ring_root.as_bytes())
         .with_link_tag(*link_tag.as_bytes())
-        .with_signer_pubkey(*ctx.members[index].as_bytes())
+        .with_signer_pubkey(ctx.members[index])
         .with_membership_path(membership_path);
 
     let halo2_proof =
@@ -99,22 +100,10 @@ pub fn ring_sign(_: RingSigner<'_>) -> Result<ZkRingSignature, ZkRingError> {
 
 #[cfg(feature = "halo2")]
 pub fn ring_verify(sig: &ZkRingSignature, message: &[u8]) -> Result<(), ZkRingError> {
-    let membership = sig
-        .membership_proof
-        .as_ref()
-        .ok_or(ZkRingError::InvalidInput("missing membership proof"))?;
-    let signer_pk = sig
-        .signer_public_key
-        .as_ref()
-        .ok_or(ZkRingError::InvalidInput("missing signer public key"))?;
     let link_tag = sig
         .link_tag
         .as_ref()
         .ok_or(ZkRingError::InvalidInput("missing link tag"))?;
-
-    if !ring_membership_verify(&sig.ring_root, signer_pk, membership) {
-        return Err(ZkRingError::InvalidInput("invalid membership proof"));
-    }
 
     let mut hasher = Sha3_256::new();
     hasher.update(message);
@@ -125,14 +114,14 @@ pub fn ring_verify(sig: &ZkRingSignature, message: &[u8]) -> Result<(), ZkRingEr
         return Err(ZkRingError::InvalidInput("message mismatch"));
     }
 
-    let membership_path = membership.to_field_path_of_depth(MERKLE_DEPTH);
-    let circuit = ZkRingCircuit::new(sig.message_digest, *sig.ring_root.as_bytes())
-        .with_link_tag(*link_tag.as_bytes())
-        .with_signer_pubkey(*signer_pk.as_bytes())
-        .with_membership_path(membership_path);
+    let message_fp = field_from_hash_bytes(&sig.message_digest);
+    let root_fp = field_from_canonical_bytes(sig.ring_root.as_bytes());
+    let tag_fp = field_from_hash_bytes(link_tag.as_bytes());
 
-    halo2::verify_witness(
-        &circuit,
+    halo2::verify_public_inputs(
+        message_fp,
+        root_fp,
+        tag_fp,
         &halo2::Proof {
             bytes: sig.proof.clone(),
         },
