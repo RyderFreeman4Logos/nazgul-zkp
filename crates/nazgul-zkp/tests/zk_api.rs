@@ -1,6 +1,7 @@
-use nazgul_zkp::zk::merkle::{prove_membership, verify_membership};
 use nazgul_zkp::zk::types::{DomainTag, PublicKey, RingProof, SigningKey};
-use nazgul_zkp::zk::{RingSigner, ring_commit, ring_sign, ring_verify};
+use nazgul_zkp::{
+    RingSigner, ring_commit, ring_membership_proof, ring_membership_verify, ring_sign, ring_verify,
+};
 
 #[test]
 fn ring_commit_rejects_empty_set() {
@@ -31,13 +32,13 @@ fn merkle_proof_roundtrip() {
         })
         .collect();
 
-    let (root, proof) = prove_membership(&members, 2).expect("valid proof");
-    assert!(verify_membership(&root, &members[2], &proof));
+    let (root, proof) = ring_membership_proof(&members, 2).expect("valid proof");
+    assert!(ring_membership_verify(&root, &members[2], &proof));
 
     let mut bad_siblings = proof.siblings().to_vec();
     bad_siblings[0][0] ^= 0x01;
     let bad = RingProof::new(proof.leaf_index(), bad_siblings);
-    assert!(!verify_membership(&root, &members[2], &bad));
+    assert!(!ring_membership_verify(&root, &members[2], &bad));
 
-    assert!(prove_membership(&members, members.len()).is_err());
+    assert!(ring_membership_proof(&members, members.len()).is_err());
 }

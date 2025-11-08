@@ -25,5 +25,7 @@ pub mod ecc;
 pub mod merkle;
 pub mod types;
 
-pub use api::{RingSigner, ring_commit, ring_sign, ring_verify};
-pub use types::{LinkTag, RingCommitment, ZkRingSignature};
+pub use api::{
+    RingSigner, ring_commit, ring_membership_proof, ring_membership_verify, ring_sign, ring_verify,
+};
+pub use types::{LinkTag, RingCommitment, RingProof, ZkRingSignature};

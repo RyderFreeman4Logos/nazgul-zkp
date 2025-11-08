@@ -1,7 +1,7 @@
 use crate::error::ZkRingError;
-use crate::zk::merkle;
+use crate::zk::merkle::{self, prove_membership, verify_membership};
 use crate::zk::types::{
-    DomainTag, LinkTag, PublicKey, RingCommitment, SigningKey, ZkRingSignature,
+    DomainTag, LinkTag, PublicKey, RingCommitment, RingProof, SigningKey, ZkRingSignature,
 };
 
 /// Computes the commitment that represents the current ring membership set.
@@ -21,6 +21,7 @@ pub fn ring_commit(members: &[PublicKey]) -> Result<RingCommitment, ZkRingError>
 pub struct RingSigner<'a> {
     pub signing_key: SigningKey,
     pub members: &'a [PublicKey],
+    pub member_index: Option<usize>,
     pub domain: Option<DomainTag>,
     pub message: &'a [u8],
 }
@@ -30,6 +31,7 @@ impl<'a> RingSigner<'a> {
         Self {
             signing_key,
             members,
+            member_index: None,
             domain: None,
             message,
         }
@@ -37,6 +39,11 @@ impl<'a> RingSigner<'a> {
 
     pub fn with_domain(mut self, domain: DomainTag) -> Self {
         self.domain = Some(domain);
+        self
+    }
+
+    pub fn with_member_index(mut self, index: usize) -> Self {
+        self.member_index = Some(index);
         self
     }
 }
@@ -60,6 +67,21 @@ pub fn ring_verify(_sig: &ZkRingSignature) -> Result<(), ZkRingError> {
 #[cfg(not(feature = "halo2"))]
 pub fn ring_verify(_: &ZkRingSignature) -> Result<(), ZkRingError> {
     Err(ZkRingError::FeatureDisabled)
+}
+
+pub fn ring_membership_proof(
+    members: &[PublicKey],
+    index: usize,
+) -> Result<(RingCommitment, RingProof), ZkRingError> {
+    prove_membership(members, index)
+}
+
+pub fn ring_membership_verify(
+    root: &RingCommitment,
+    member: &PublicKey,
+    proof: &RingProof,
+) -> bool {
+    verify_membership(root, member, proof)
 }
 
 /// Derives the link tag/nullifier for the given signing key and domain.

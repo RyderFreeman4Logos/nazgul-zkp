@@ -16,4 +16,7 @@ pub use blsag::BLSAG;
 pub use error::SignatureError;
 pub use keypair::KeyPair;
 pub use ring::{PrecomputedRingData, Ring};
-pub use zk::{RingCommitment, ZkRingSignature, ring_commit, ring_sign, ring_verify};
+pub use zk::{
+    RingCommitment, RingProof, RingSigner, ZkRingSignature, ring_commit, ring_membership_proof,
+    ring_membership_verify, ring_sign, ring_verify,
+};
