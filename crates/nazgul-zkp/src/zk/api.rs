@@ -81,6 +81,7 @@ pub fn ring_sign(ctx: RingSigner<'_>) -> Result<ZkRingSignature, ZkRingError> {
         ring_root,
         message_digest,
         link_tag: Some(link_tag),
+        signer_public_key: Some(ctx.members[index]),
         membership_proof: Some(membership_proof),
     })
 }
@@ -91,12 +92,45 @@ pub fn ring_sign(_: RingSigner<'_>) -> Result<ZkRingSignature, ZkRingError> {
 }
 
 #[cfg(feature = "halo2")]
-pub fn ring_verify(_sig: &ZkRingSignature) -> Result<(), ZkRingError> {
-    Err(ZkRingError::Unimplemented("ring_verify"))
+pub fn ring_verify(sig: &ZkRingSignature, message: &[u8]) -> Result<(), ZkRingError> {
+    let membership = sig
+        .membership_proof
+        .as_ref()
+        .ok_or(ZkRingError::InvalidInput("missing membership proof"))?;
+    let signer_pk = sig
+        .signer_public_key
+        .as_ref()
+        .ok_or(ZkRingError::InvalidInput("missing signer public key"))?;
+    let link_tag = sig
+        .link_tag
+        .as_ref()
+        .ok_or(ZkRingError::InvalidInput("missing link tag"))?;
+
+    if !ring_membership_verify(&sig.ring_root, signer_pk, membership) {
+        return Err(ZkRingError::InvalidInput("invalid membership proof"));
+    }
+
+    let mut hasher = Sha3_256::new();
+    hasher.update(message);
+    let digest = hasher.finalize();
+    let mut expected = [0u8; 32];
+    expected.copy_from_slice(&digest);
+    if expected != sig.message_digest {
+        return Err(ZkRingError::InvalidInput("message mismatch"));
+    }
+
+    halo2::verify_link_tag(
+        field_from_bytes(&sig.message_digest),
+        field_from_bytes(link_tag.as_bytes()),
+        &halo2::Proof {
+            bytes: sig.proof.clone(),
+        },
+    )
+    .map_err(|err| ZkRingError::Halo2(err.to_string()))
 }
 
 #[cfg(not(feature = "halo2"))]
-pub fn ring_verify(_: &ZkRingSignature) -> Result<(), ZkRingError> {
+pub fn ring_verify(_: &ZkRingSignature, _: &[u8]) -> Result<(), ZkRingError> {
     Err(ZkRingError::FeatureDisabled)
 }
 

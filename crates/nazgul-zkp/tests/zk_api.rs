@@ -18,7 +18,7 @@ fn placeholder_sign_flow_is_callable() {
     let sig_err = ring_sign(ctx).unwrap_err();
     assert!(sig_err.to_string().contains("operation"));
 
-    let verify_err = ring_verify(&Default::default()).unwrap_err();
+    let verify_err = ring_verify(&Default::default(), b"msg").unwrap_err();
     assert!(verify_err.to_string().contains("operation"));
 }
 
