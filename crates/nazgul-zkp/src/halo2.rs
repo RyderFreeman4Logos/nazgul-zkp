@@ -49,6 +49,12 @@ struct LinkCircuit {
 }
 
 #[derive(Clone, Debug)]
+struct RingCircuit {
+    message: Fp,
+    link_tag: Fp,
+}
+
+#[derive(Clone, Debug)]
 struct LinkConfig {
     message: plonk::Column<plonk::Advice>,
     link_tag: plonk::Column<plonk::Advice>,
@@ -126,6 +132,18 @@ impl LinkCircuit {
     }
 }
 
+impl RingCircuit {
+    fn from_witness(witness: &ZkRingCircuit) -> Result<Self, Halo2Error> {
+        let link_tag = witness
+            .link_tag
+            .ok_or(Halo2Error::MissingWitness("link_tag"))?;
+        Ok(Self {
+            message: field_from_bytes(&witness.message_digest),
+            link_tag: field_from_bytes(&link_tag),
+        })
+    }
+}
+
 fn params() -> Result<Params<EqAffine>, Halo2Error> {
     Ok(Params::<EqAffine>::new(K))
 }
@@ -135,13 +153,34 @@ fn instances(message: Fp, link_tag: Fp) -> Vec<Vec<Fp>> {
 }
 
 pub fn prove_link_tag(message: Fp, link_tag: Fp) -> Result<Proof, Halo2Error> {
+    prove_ring_circuit(RingCircuit { message, link_tag })
+}
+
+pub fn prove_witness(inputs: &ZkRingCircuit) -> Result<Proof, Halo2Error> {
+    if inputs.membership_path.len() != MERKLE_DEPTH {
+        return Err(Halo2Error::MissingWitness("membership_path depth"));
+    }
+    let circuit = RingCircuit::from_witness(inputs)?;
+    prove_ring_circuit(circuit)
+}
+
+pub fn verify_witness(inputs: &ZkRingCircuit, proof: &Proof) -> Result<(), Halo2Error> {
+    if inputs.membership_path.len() != MERKLE_DEPTH {
+        return Err(Halo2Error::MissingWitness("membership_path depth"));
+    }
+    let circuit = RingCircuit::from_witness(inputs)?;
+    verify_ring_circuit(circuit, proof)
+}
+
+fn prove_ring_circuit(circuit: RingCircuit) -> Result<Proof, Halo2Error> {
     let params = params()?;
     let vk = plonk::keygen_vk(&params, &LinkCircuit::default())
         .map_err(|err| Halo2Error::Keygen(err.to_string()))?;
     let pk = plonk::keygen_pk(&params, vk, &LinkCircuit::default())
         .map_err(|err| Halo2Error::Keygen(err.to_string()))?;
 
-    let circuit = LinkCircuit::new(message, link_tag);
+    let message = circuit.message;
+    let link_tag = circuit.link_tag;
     let instances = instances(message, link_tag);
     let instance_refs: Vec<&[Fp]> = instances.iter().map(|col| col.as_slice()).collect();
     let instance_slices = [instance_refs.as_slice()];
@@ -151,7 +190,7 @@ pub fn prove_link_tag(message: Fp, link_tag: Fp) -> Result<Proof, Halo2Error> {
     plonk::create_proof::<EqAffine, Challenge255<EqAffine>, _, _, _>(
         &params,
         &pk,
-        &[circuit],
+        &[LinkCircuit::new(message, link_tag)],
         &instance_slices,
         &mut rng,
         &mut transcript,
@@ -163,38 +202,13 @@ pub fn prove_link_tag(message: Fp, link_tag: Fp) -> Result<Proof, Halo2Error> {
     })
 }
 
-pub fn prove_witness(inputs: &ZkRingCircuit) -> Result<Proof, Halo2Error> {
-    let link_tag = inputs
-        .link_tag
-        .ok_or(Halo2Error::MissingWitness("link_tag"))?;
-    if inputs.membership_path.len() != MERKLE_DEPTH {
-        return Err(Halo2Error::MissingWitness("membership_path depth"));
-    }
-    prove_link_tag(
-        field_from_bytes(&inputs.message_digest),
-        field_from_bytes(&link_tag),
-    )
-}
-
-pub fn verify_witness(inputs: &ZkRingCircuit, proof: &Proof) -> Result<(), Halo2Error> {
-    let link_tag = inputs
-        .link_tag
-        .ok_or(Halo2Error::MissingWitness("link_tag"))?;
-    if inputs.membership_path.len() != MERKLE_DEPTH {
-        return Err(Halo2Error::MissingWitness("membership_path depth"));
-    }
-    verify_link_tag(
-        field_from_bytes(&inputs.message_digest),
-        field_from_bytes(&link_tag),
-        proof,
-    )
-}
-
-pub fn verify_link_tag(message: Fp, link_tag: Fp, proof: &Proof) -> Result<(), Halo2Error> {
+fn verify_ring_circuit(circuit: RingCircuit, proof: &Proof) -> Result<(), Halo2Error> {
     let params = params()?;
     let vk = plonk::keygen_vk(&params, &LinkCircuit::default())
         .map_err(|err| Halo2Error::Keygen(err.to_string()))?;
 
+    let message = circuit.message;
+    let link_tag = circuit.link_tag;
     let instances = instances(message, link_tag);
     let instance_refs: Vec<&[Fp]> = instances.iter().map(|col| col.as_slice()).collect();
     let instance_slices = [instance_refs.as_slice()];
@@ -208,4 +222,8 @@ pub fn verify_link_tag(message: Fp, link_tag: Fp, proof: &Proof) -> Result<(), H
         &mut transcript,
     )
     .map_err(|err| Halo2Error::Verification(err.to_string()))
+}
+
+pub fn verify_link_tag(message: Fp, link_tag: Fp, proof: &Proof) -> Result<(), Halo2Error> {
+    verify_ring_circuit(RingCircuit { message, link_tag }, proof)
 }
