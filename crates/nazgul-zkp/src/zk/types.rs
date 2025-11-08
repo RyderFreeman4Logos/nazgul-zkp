@@ -1,5 +1,11 @@
 use sha3::{Digest, Sha3_256};
 
+#[cfg(feature = "halo2")]
+use pasta_curves::{
+    Fp,
+    group::ff::{Field, PrimeField},
+};
+
 /// Fixed-size wrapper around a compressed public key.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct PublicKey([u8; 32]);
@@ -95,6 +101,7 @@ pub struct ZkRingSignature {
     pub ring_root: RingCommitment,
     pub message_digest: [u8; 32],
     pub link_tag: Option<LinkTag>,
+    pub membership_proof: Option<RingProof>,
 }
 
 impl ZkRingSignature {
@@ -104,6 +111,7 @@ impl ZkRingSignature {
             ring_root: RingCommitment::zero(),
             message_digest: [0u8; 32],
             link_tag: None,
+            membership_proof: None,
         }
     }
 }
@@ -136,4 +144,24 @@ impl RingProof {
     pub fn siblings(&self) -> &[[u8; 32]] {
         &self.siblings
     }
+
+    #[cfg(feature = "halo2")]
+    pub fn to_field_path(&self) -> Vec<(Fp, bool)> {
+        self.siblings()
+            .iter()
+            .enumerate()
+            .map(|(level, sibling)| {
+                let node = field_from_bytes(sibling);
+                let is_right = (self.leaf_index >> level) & 1 == 1;
+                (node, is_right)
+            })
+            .collect()
+    }
+}
+
+#[cfg(feature = "halo2")]
+fn field_from_bytes(bytes: &[u8; 32]) -> Fp {
+    let mut repr = <Fp as PrimeField>::Repr::default();
+    repr.copy_from_slice(bytes);
+    Fp::from_repr(repr).unwrap_or_else(|| Fp::ZERO)
 }
