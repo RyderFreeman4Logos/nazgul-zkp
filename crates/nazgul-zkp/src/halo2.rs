@@ -8,28 +8,31 @@
 use halo2_proofs::{
     dev::MockProver,
     pasta::{EqAffine, Fp},
-    plonk::{self, ProvingKey, SingleVerifier, VerifyingKey},
+    plonk::{self, ProvingKey, SingleVerifier},
     poly::commitment::Params,
     transcript::{Blake2bRead, Blake2bWrite, Challenge255},
 };
 use once_cell::sync::OnceCell;
 use rand::rngs::OsRng;
 use std::{
+    collections::HashMap,
     env,
     fs::{self, File},
     io::{self, BufReader, BufWriter},
     path::{Path, PathBuf},
+    sync::{Arc, Mutex},
 };
 use thiserror::Error;
 
-use crate::zk::circuit::ZkRingCircuit;
+use crate::zk::{circuit::ZkRingCircuit, constants::merkle_layer_limit};
 
 const DEFAULT_K: u32 = 18;
 const CACHE_FILENAME: &str = "params.bin";
 
 static PARAMS: OnceCell<Params<EqAffine>> = OnceCell::new();
-static VERIFYING_KEY: OnceCell<VerifyingKey<EqAffine>> = OnceCell::new();
-static PROVING_KEY: OnceCell<ProvingKey<EqAffine>> = OnceCell::new();
+type ProvingKeyCache = HashMap<(u32, Option<usize>), Arc<ProvingKey<EqAffine>>>;
+
+static PROVING_KEYS: OnceCell<Mutex<ProvingKeyCache>> = OnceCell::new();
 static K_VALUE: OnceCell<u32> = OnceCell::new();
 
 fn configured_k() -> u32 {
@@ -110,25 +113,38 @@ fn params() -> Result<&'static Params<EqAffine>, Halo2Error> {
     })
 }
 
-fn verifying_key() -> Result<&'static VerifyingKey<EqAffine>, Halo2Error> {
-    VERIFYING_KEY.get_or_try_init(|| {
-        let params = params()?;
-        let blank = ZkRingCircuit::blank();
-        plonk::keygen_vk(params, &blank).map_err(|err| Halo2Error::Keygen(err.to_string()))
-    })
-}
+fn proving_key_for_layers(layers: Option<usize>) -> Result<Arc<ProvingKey<EqAffine>>, Halo2Error> {
+    let k = configured_k();
+    let cache = PROVING_KEYS.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Some(pk) = cache.lock().unwrap().get(&(k, layers)).cloned() {
+        return Ok(pk);
+    }
+    if env::var_os("NAZGUL_ZKP_DEBUG_MOCK").is_some() {
+        eprintln!("building proving key for k={k}, layers={layers:?}");
+    }
 
-fn proving_key() -> Result<&'static ProvingKey<EqAffine>, Halo2Error> {
-    PROVING_KEY.get_or_try_init(|| {
-        let params = params()?;
-        let vk = verifying_key()?.clone();
-        let blank = ZkRingCircuit::blank();
-        plonk::keygen_pk(params, vk, &blank).map_err(|err| Halo2Error::Keygen(err.to_string()))
-    })
+    let params = params()?;
+    let blank = ZkRingCircuit::blank_with_layers(layers);
+    let vk = plonk::keygen_vk(params, &blank).map_err(|err| Halo2Error::Keygen(err.to_string()))?;
+    let pk =
+        plonk::keygen_pk(params, vk, &blank).map_err(|err| Halo2Error::Keygen(err.to_string()))?;
+
+    let pk = Arc::new(pk);
+    cache.lock().unwrap().insert((k, layers), pk.clone());
+    Ok(pk)
 }
 
 fn public_instances(inputs: [Fp; 3]) -> Vec<Vec<Fp>> {
+    debug_log_inputs("public_instances", inputs);
     inputs.into_iter().map(|value| vec![value]).collect()
+}
+
+fn debug_log_inputs(label: &str, inputs: [Fp; 3]) {
+    if env::var_os("NAZGUL_ZKP_DEBUG_MOCK").is_none() {
+        return;
+    }
+    let [message, root, tag] = inputs;
+    eprintln!("{label}: msg={:?}, root={:?}, tag={:?}", message, root, tag);
 }
 
 pub fn debug_mock_prover(circuit: &ZkRingCircuit) -> Result<(), Halo2Error> {
@@ -157,13 +173,16 @@ pub fn prove_witness(circuit: &ZkRingCircuit) -> Result<Proof, Halo2Error> {
     }
 
     let params = params()?;
-    let pk = proving_key()?;
+    let pk = proving_key_for_layers(prepared.merkle_layers)?;
 
-    let instances = public_instances(
-        prepared
-            .public_inputs()
-            .map_err(Halo2Error::MissingWitness)?,
-    );
+    let public_inputs = prepared
+        .public_inputs()
+        .map_err(Halo2Error::MissingWitness)?;
+    debug_log_inputs("prove_witness inputs", public_inputs);
+    if env::var_os("NAZGUL_ZKP_DEBUG_MOCK").is_some() {
+        eprintln!("prove_witness: merkle_layers={:?}", prepared.merkle_layers);
+    }
+    let instances = public_instances(public_inputs);
     let instance_refs: Vec<&[Fp]> = instances.iter().map(|col| col.as_slice()).collect();
     let instance_slices = [instance_refs.as_slice()];
 
@@ -171,7 +190,7 @@ pub fn prove_witness(circuit: &ZkRingCircuit) -> Result<Proof, Halo2Error> {
     let mut rng = OsRng;
     plonk::create_proof::<EqAffine, Challenge255<EqAffine>, _, _, _>(
         params,
-        pk,
+        pk.as_ref(),
         std::slice::from_ref(&prepared),
         &instance_slices,
         &mut rng,
@@ -183,12 +202,11 @@ pub fn prove_witness(circuit: &ZkRingCircuit) -> Result<Proof, Halo2Error> {
         bytes: transcript.finalize(),
     };
 
-    if env::var_os("NAZGUL_ZKP_DEBUG_MOCK").is_some() {
-        if let Ok([msg, root, tag]) = prepared.public_inputs() {
-            if let Err(err) = verify_public_inputs(msg, root, tag, &proof) {
-                eprintln!("self-verify failure: {err}");
-            }
-        }
+    if env::var_os("NAZGUL_ZKP_DEBUG_MOCK").is_some()
+        && let Ok([msg, root, tag]) = prepared.public_inputs()
+        && let Err(err) = verify_public_inputs(msg, root, tag, &proof)
+    {
+        eprintln!("self-verify failure: {err}");
     }
 
     Ok(proof)
@@ -200,20 +218,39 @@ pub fn verify_public_inputs(
     link_tag: Fp,
     proof: &Proof,
 ) -> Result<(), Halo2Error> {
+    debug_log_inputs(
+        "verify_public_inputs inputs",
+        [message, ring_root, link_tag],
+    );
+    let layer_limit = merkle_layer_limit();
+    if env::var_os("NAZGUL_ZKP_DEBUG_MOCK").is_some() {
+        eprintln!("verify_public_inputs using layers={layer_limit:?}");
+    }
     let params = params()?;
-    let vk = verifying_key()?;
+    let pk = proving_key_for_layers(layer_limit)?;
+    let vk = pk.get_vk();
 
     let instances = public_instances([message, ring_root, link_tag]);
     let instance_refs: Vec<&[Fp]> = instances.iter().map(|col| col.as_slice()).collect();
     let instance_slices = [instance_refs.as_slice()];
     let mut transcript = Blake2bRead::<_, EqAffine, Challenge255<EqAffine>>::init(&proof.bytes[..]);
 
-    plonk::verify_proof::<EqAffine, Challenge255<EqAffine>, _, _>(
+    let result = plonk::verify_proof::<EqAffine, Challenge255<EqAffine>, _, _>(
         params,
         vk,
         SingleVerifier::new(params),
         &instance_slices,
         &mut transcript,
-    )
-    .map_err(|err| Halo2Error::Verification(err.to_string()))
+    );
+
+    if let Err(ref err) = result
+        && env::var_os("NAZGUL_ZKP_DEBUG_MOCK").is_some()
+    {
+        eprintln!(
+            "verify_public_inputs failed: {err}; inputs: msg={:?}, root={:?}, tag={:?}",
+            message, ring_root, link_tag
+        );
+    }
+
+    result.map_err(|err| Halo2Error::Verification(err.to_string()))
 }

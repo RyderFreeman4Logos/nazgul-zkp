@@ -1,10 +1,16 @@
 use crate::error::ZkRingError;
 #[cfg(feature = "halo2")]
-use crate::zk::constants::MERKLE_DEPTH;
+use crate::zk::constants::{MERKLE_DEPTH, merkle_layer_limit};
+#[cfg(feature = "halo2")]
+use crate::zk::merkle::partial_root;
 use crate::zk::merkle::{self, prove_membership, verify_membership};
-use crate::zk::types::{DomainTag, LinkTag, PublicKey, RingCommitment, RingProof, SigningKey, ZkRingSignature};
+use crate::zk::types::{
+    DomainTag, LinkTag, PublicKey, RingCommitment, RingProof, SigningKey, ZkRingSignature,
+};
 #[cfg(feature = "halo2")]
 use crate::zk::types::{field_from_canonical_bytes, field_from_hash_bytes};
+#[cfg(feature = "halo2")]
+use pasta_curves::group::ff::PrimeField;
 
 #[cfg(feature = "halo2")]
 use crate::halo2;
@@ -64,6 +70,13 @@ pub fn ring_sign(ctx: RingSigner<'_>) -> Result<ZkRingSignature, ZkRingError> {
         .ok_or(ZkRingError::InvalidInput("member_index is required"))?;
 
     let (ring_root, membership_proof) = ring_membership_proof(ctx.members, index)?;
+    let layer_limit = merkle_layer_limit();
+    let circuit_root = circuit_ring_root(
+        &ctx.members[index],
+        &membership_proof,
+        &ring_root,
+        layer_limit,
+    );
 
     let mut hasher = Sha3_256::new();
     hasher.update(ctx.message);
@@ -74,10 +87,24 @@ pub fn ring_sign(ctx: RingSigner<'_>) -> Result<ZkRingSignature, ZkRingError> {
     let link_tag = derive_link_tag(&ctx.signing_key, ctx.domain);
 
     let membership_path = membership_proof.to_field_path_of_depth(MERKLE_DEPTH);
-    let circuit = ZkRingCircuit::new(message_digest, *ring_root.as_bytes())
+    #[cfg(feature = "halo2")]
+    if std::env::var_os("NAZGUL_ZKP_DEBUG_MOCK").is_some()
+        && let Some(limit) = layer_limit
+    {
+        eprintln!("membership path (limit={limit}):");
+        for (level, (sibling, is_right)) in membership_path.iter().enumerate().take(limit) {
+            eprintln!(
+                "  level {level}: sibling={:?}, is_right={}",
+                sibling.to_repr(),
+                is_right
+            );
+        }
+    }
+    let circuit = ZkRingCircuit::new(message_digest, *circuit_root.as_bytes())
         .with_link_tag(*link_tag.as_bytes())
         .with_signer_pubkey(ctx.members[index])
-        .with_membership_path(membership_path);
+        .with_membership_path(membership_path)
+        .with_merkle_layers(layer_limit);
 
     let halo2_proof =
         halo2::prove_witness(&circuit).map_err(|err| ZkRingError::Halo2(err.to_string()))?;
@@ -113,8 +140,24 @@ pub fn ring_verify(sig: &ZkRingSignature, message: &[u8]) -> Result<(), ZkRingEr
         return Err(ZkRingError::InvalidInput("message mismatch"));
     }
 
+    let membership = sig
+        .membership_proof
+        .as_ref()
+        .ok_or(ZkRingError::InvalidInput("missing membership proof"))?;
+    let signer_pk = sig
+        .signer_public_key
+        .as_ref()
+        .ok_or(ZkRingError::InvalidInput("missing signer public key"))?;
+
+    if !ring_membership_verify(&sig.ring_root, signer_pk, membership) {
+        return Err(ZkRingError::InvalidInput("invalid membership proof"));
+    }
+
+    let layer_limit = merkle_layer_limit();
+    let circuit_root = circuit_ring_root(signer_pk, membership, &sig.ring_root, layer_limit);
+
     let message_fp = field_from_hash_bytes(&sig.message_digest);
-    let root_fp = field_from_canonical_bytes(sig.ring_root.as_bytes());
+    let root_fp = field_from_canonical_bytes(circuit_root.as_bytes());
     let tag_fp = field_from_hash_bytes(link_tag.as_bytes());
 
     halo2::verify_public_inputs(
@@ -155,4 +198,20 @@ pub fn ring_membership_verify(
 /// VRF gadget is wired up.
 pub fn derive_link_tag(sk: &SigningKey, domain: Option<DomainTag>) -> LinkTag {
     LinkTag::from_key_material(sk, domain)
+}
+
+#[cfg(feature = "halo2")]
+fn circuit_ring_root(
+    member: &PublicKey,
+    proof: &RingProof,
+    actual: &RingCommitment,
+    limit: Option<usize>,
+) -> RingCommitment {
+    if let Some(limit) = limit
+        && limit < MERKLE_DEPTH
+    {
+        let fp = partial_root(member, proof, limit);
+        return RingCommitment::from_bytes(fp.to_repr());
+    }
+    *actual
 }

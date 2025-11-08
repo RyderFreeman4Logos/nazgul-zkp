@@ -18,17 +18,25 @@ use halo2_gadgets::poseidon::{
 use halo2_proofs::{
     circuit::{Layouter, SimpleFloorPlanner, Value},
     pasta::Fp,
-    plonk::{Advice, Circuit, Column, ConstraintSystem, Error, Instance},
+    plonk::{
+        Advice, Circuit, Column, ConstraintSystem, Constraints, Error, Expression, Instance,
+        Selector,
+    },
+    poly::Rotation,
 };
 #[cfg(feature = "halo2")]
-use pasta_curves::group::ff::Field;
+use pasta_curves::group::ff::{Field, PrimeField};
 
+#[cfg(feature = "halo2")]
+use crate::zk::constants::merkle_layer_limit;
 #[cfg(feature = "halo2")]
 use crate::zk::{
     constants::MERKLE_DEPTH,
     merkle::hash_leaf,
     types::{PublicKey, field_from_canonical_bytes, field_from_hash_bytes},
 };
+#[cfg(feature = "halo2")]
+use std::env;
 
 #[cfg(feature = "halo2")]
 const POSEIDON_WIDTH: usize = 3;
@@ -47,6 +55,7 @@ pub struct ZkRingCircuit {
     pub member_leaf: Option<Fp>,
     pub membership_path: Vec<(Fp, bool)>,
     pub signer_pubkey: Option<PublicKey>,
+    pub merkle_layers: Option<usize>,
 }
 
 #[cfg(feature = "halo2")]
@@ -59,6 +68,7 @@ impl Default for ZkRingCircuit {
             member_leaf: None,
             membership_path: vec![(Fp::ZERO, false); MERKLE_DEPTH],
             signer_pubkey: None,
+            merkle_layers: None,
         }
     }
 }
@@ -66,11 +76,16 @@ impl Default for ZkRingCircuit {
 #[cfg(feature = "halo2")]
 impl ZkRingCircuit {
     pub fn blank() -> Self {
+        Self::blank_with_layers(merkle_layer_limit())
+    }
+
+    pub fn blank_with_layers(layers: Option<usize>) -> Self {
         let zero = [0u8; 32];
         Self::new(zero, zero)
             .with_link_tag(zero)
             .with_signer_pubkey(PublicKey::from_bytes(zero))
             .with_membership_path(vec![(Fp::ZERO, false); MERKLE_DEPTH])
+            .with_merkle_layers(layers)
     }
 
     pub fn new(message_digest: [u8; 32], ring_root: [u8; 32]) -> Self {
@@ -81,6 +96,7 @@ impl ZkRingCircuit {
             member_leaf: None,
             membership_path: Vec::new(),
             signer_pubkey: None,
+            merkle_layers: None,
         }
     }
 
@@ -97,6 +113,11 @@ impl ZkRingCircuit {
     pub fn with_signer_pubkey(mut self, pk: PublicKey) -> Self {
         self.member_leaf = Some(hash_leaf(&pk));
         self.signer_pubkey = Some(pk);
+        self
+    }
+
+    pub fn with_merkle_layers(mut self, layers: Option<usize>) -> Self {
+        self.merkle_layers = layers;
         self
     }
 
@@ -126,6 +147,12 @@ pub struct RingConfig {
     message: Column<Advice>,
     link_tag: Column<Advice>,
     leaf: Column<Advice>,
+    path_current: Column<Advice>,
+    path_sibling: Column<Advice>,
+    swap_left: Column<Advice>,
+    swap_right: Column<Advice>,
+    direction: Column<Advice>,
+    swap_selector: Selector,
     instances: [Column<Instance>; 3],
 }
 
@@ -163,10 +190,41 @@ impl Circuit<Fp> for ZkRingCircuit {
         let message = meta.advice_column();
         let link_tag = meta.advice_column();
         let leaf = meta.advice_column();
+        let path_current = meta.advice_column();
+        let path_sibling = meta.advice_column();
+        let swap_left = meta.advice_column();
+        let swap_right = meta.advice_column();
+        let direction = meta.advice_column();
+        let swap_selector = meta.selector();
 
         meta.enable_equality(message);
         meta.enable_equality(link_tag);
         meta.enable_equality(leaf);
+        meta.enable_equality(path_current);
+        meta.enable_equality(path_sibling);
+        meta.enable_equality(swap_left);
+        meta.enable_equality(swap_right);
+        meta.enable_equality(direction);
+
+        meta.create_gate("merkle path swap", |meta| {
+            let s = meta.query_selector(swap_selector);
+            let dir = meta.query_advice(direction, Rotation::cur());
+            let current = meta.query_advice(path_current, Rotation::cur());
+            let sibling = meta.query_advice(path_sibling, Rotation::cur());
+            let left = meta.query_advice(swap_left, Rotation::cur());
+            let right = meta.query_advice(swap_right, Rotation::cur());
+            let one = Expression::Constant(Fp::ONE);
+            let diff = sibling.clone() - current.clone();
+
+            Constraints::with_selector(
+                s,
+                vec![
+                    left - current.clone() - dir.clone() * diff.clone(),
+                    right - sibling.clone() - dir.clone() * (current - sibling.clone()),
+                    dir.clone() * (dir - one),
+                ],
+            )
+        });
 
         let instances = [
             meta.instance_column(),
@@ -182,6 +240,12 @@ impl Circuit<Fp> for ZkRingCircuit {
             message,
             link_tag,
             leaf,
+            path_current,
+            path_sibling,
+            swap_left,
+            swap_right,
+            direction,
+            swap_selector,
             instances,
         }
     }
@@ -192,6 +256,7 @@ impl Circuit<Fp> for ZkRingCircuit {
         mut layouter: impl Layouter<Fp>,
     ) -> Result<(), Error> {
         self.ensure_ready().map_err(|_| Error::Synthesis)?;
+        let mode = circuit_mode();
 
         let message_val = Value::known(self.message_digest);
         let link_tag_val = Value::known(self.link_tag.expect("checked in ensure_ready"));
@@ -211,41 +276,120 @@ impl Circuit<Fp> for ZkRingCircuit {
         layouter.constrain_instance(message_cell.cell(), config.instances[0], 0)?;
         layouter.constrain_instance(link_cell.cell(), config.instances[2], 0)?;
 
-        let mut current = layouter.assign_region(
-            || "leaf",
-            |mut region| region.assign_advice(|| "leaf", config.leaf, 0, || leaf_val),
-        )?;
+        let merkle_layers = self.merkle_layers.unwrap_or(MERKLE_DEPTH);
 
-        for (level, (sibling, is_right_child)) in self.membership_path.iter().enumerate() {
-            let sibling_val = Value::known(*sibling);
-            let sibling_cell = layouter.assign_region(
-                || format!("sibling_{level}"),
-                |mut region| region.assign_advice(|| "sibling", config.leaf, 0, || sibling_val),
-            )?;
+        eprintln!(
+            "circuit synth: mode={mode:?}, merkle_layers={}",
+            merkle_layers
+        );
 
-            let ordered_inputs = if *is_right_child {
-                [sibling_cell.clone(), current.clone()]
-            } else {
-                [current.clone(), sibling_cell.clone()]
-            };
+        let mut current = match mode {
+            CircuitMode::Placeholder => layouter.assign_region(
+                || "placeholder root",
+                |mut region| {
+                    region.assign_advice(|| "root", config.leaf, 0, || Value::known(self.ring_root))
+                },
+            )?,
+            CircuitMode::Full if merkle_layers == 0 => layouter.assign_region(
+                || "root passthrough",
+                |mut region| {
+                    region.assign_advice(|| "root", config.leaf, 0, || Value::known(self.ring_root))
+                },
+            )?,
+            CircuitMode::Full => layouter.assign_region(
+                || "leaf",
+                |mut region| region.assign_advice(|| "leaf", config.leaf, 0, || leaf_val),
+            )?,
+        };
 
-            let chip =
-                Pow5Chip::<Fp, POSEIDON_WIDTH, POSEIDON_RATE>::construct(config.poseidon.clone());
-            let hasher = Hash::<
-                Fp,
-                Pow5Chip<Fp, POSEIDON_WIDTH, POSEIDON_RATE>,
-                PoseidonSpec,
-                ConstantLength<2>,
-                POSEIDON_WIDTH,
-                POSEIDON_RATE,
-            >::init(
-                chip,
-                layouter.namespace(|| format!("poseidon_init_{level}")),
-            )?;
-            current = hasher.hash(
-                layouter.namespace(|| format!("poseidon_hash_{level}")),
-                ordered_inputs,
-            )?;
+        if matches!(mode, CircuitMode::Full) && merkle_layers > 0 {
+            let max_layers = merkle_layers;
+            for (level, (sibling, is_right_child)) in
+                self.membership_path.iter().enumerate().take(max_layers)
+            {
+                eprintln!("  merkle layer {level} / {max_layers}");
+
+                let dir_fp = if *is_right_child { Fp::ONE } else { Fp::ZERO };
+                let dir_val = Value::known(dir_fp);
+                let sibling_val = Value::known(*sibling);
+                let current_val = current.value().map(|v| *v);
+                let left_val = current_val + dir_val * (sibling_val - current_val);
+                let right_val = sibling_val + dir_val * (current_val - sibling_val);
+
+                let (left_cell, right_cell) = layouter.assign_region(
+                    || format!("path_layer_{level}"),
+                    |mut region| {
+                        config.swap_selector.enable(&mut region, 0)?;
+
+                        let current_copy = region.assign_advice(
+                            || "current_copy",
+                            config.path_current,
+                            0,
+                            || current_val,
+                        )?;
+                        region.constrain_equal(current_copy.cell(), current.cell())?;
+
+                        region.assign_advice(
+                            || "sibling_value",
+                            config.path_sibling,
+                            0,
+                            || sibling_val,
+                        )?;
+                        region.assign_advice(
+                            || "direction_value",
+                            config.direction,
+                            0,
+                            || dir_val,
+                        )?;
+                        let left_cell = region.assign_advice(
+                            || "swap_left",
+                            config.swap_left,
+                            0,
+                            || left_val,
+                        )?;
+                        let right_cell = region.assign_advice(
+                            || "swap_right",
+                            config.swap_right,
+                            0,
+                            || right_val,
+                        )?;
+
+                        Ok((left_cell, right_cell))
+                    },
+                )?;
+
+                let ordered_inputs = [left_cell.clone(), right_cell.clone()];
+
+                let chip = Pow5Chip::<Fp, POSEIDON_WIDTH, POSEIDON_RATE>::construct(
+                    config.poseidon.clone(),
+                );
+                let hasher = Hash::<
+                    Fp,
+                    Pow5Chip<Fp, POSEIDON_WIDTH, POSEIDON_RATE>,
+                    PoseidonSpec,
+                    ConstantLength<2>,
+                    POSEIDON_WIDTH,
+                    POSEIDON_RATE,
+                >::init(
+                    chip,
+                    layouter.namespace(|| format!("poseidon_init_{level}")),
+                )?;
+                current = hasher.hash(
+                    layouter.namespace(|| format!("poseidon_hash_{level}")),
+                    ordered_inputs,
+                )?;
+            }
+        }
+
+        if env::var_os("NAZGUL_ZKP_DEBUG_MOCK").is_some() {
+            current.value().map(|current_value| {
+                eprintln!(
+                    "final current={:?}, target_root={:?}",
+                    current_value.to_repr(),
+                    self.ring_root.to_repr()
+                );
+                current_value
+            });
         }
 
         layouter.constrain_instance(current.cell(), config.instances[1], 0)?;
@@ -256,3 +400,21 @@ impl Circuit<Fp> for ZkRingCircuit {
 
 #[cfg(not(feature = "halo2"))]
 pub struct ZkRingCircuit;
+
+#[cfg(feature = "halo2")]
+fn circuit_mode() -> CircuitMode {
+    if env::var_os("NAZGUL_ZKP_PLACEHOLDER").is_some()
+        || env::var_os("NAZGUL_ZKP_DISABLE_MERKLE").is_some()
+    {
+        CircuitMode::Placeholder
+    } else {
+        CircuitMode::Full
+    }
+}
+
+#[cfg(feature = "halo2")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CircuitMode {
+    Full,
+    Placeholder,
+}
