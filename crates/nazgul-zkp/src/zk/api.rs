@@ -2,10 +2,9 @@ use crate::error::ZkRingError;
 #[cfg(feature = "halo2")]
 use crate::zk::constants::MERKLE_DEPTH;
 use crate::zk::merkle::{self, prove_membership, verify_membership};
-use crate::zk::types::{
-    DomainTag, LinkTag, PublicKey, RingCommitment, RingProof, SigningKey, ZkRingSignature,
-    field_from_canonical_bytes, field_from_hash_bytes,
-};
+use crate::zk::types::{DomainTag, LinkTag, PublicKey, RingCommitment, RingProof, SigningKey, ZkRingSignature};
+#[cfg(feature = "halo2")]
+use crate::zk::types::{field_from_canonical_bytes, field_from_hash_bytes};
 
 #[cfg(feature = "halo2")]
 use crate::halo2;

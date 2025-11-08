@@ -24,12 +24,22 @@ use thiserror::Error;
 
 use crate::zk::circuit::ZkRingCircuit;
 
-const K: u32 = 18;
+const DEFAULT_K: u32 = 18;
 const CACHE_FILENAME: &str = "params.bin";
 
 static PARAMS: OnceCell<Params<EqAffine>> = OnceCell::new();
 static VERIFYING_KEY: OnceCell<VerifyingKey<EqAffine>> = OnceCell::new();
 static PROVING_KEY: OnceCell<ProvingKey<EqAffine>> = OnceCell::new();
+static K_VALUE: OnceCell<u32> = OnceCell::new();
+
+fn configured_k() -> u32 {
+    *K_VALUE.get_or_init(|| {
+        env::var("NAZGUL_ZKP_K")
+            .ok()
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(DEFAULT_K)
+    })
+}
 
 /// Halo2 proof bytes attached to each signature when the feature flag is enabled.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -55,7 +65,7 @@ fn cache_dir() -> PathBuf {
     let target_dir = env::var("CARGO_TARGET_DIR").unwrap_or_else(|_| "target".to_string());
     PathBuf::from(target_dir)
         .join("halo2-cache")
-        .join(format!("k{}", K))
+        .join(format!("k{}", configured_k()))
 }
 
 fn params_path() -> PathBuf {
@@ -92,7 +102,7 @@ fn params() -> Result<&'static Params<EqAffine>, Halo2Error> {
         match read_cached_params(&path)? {
             Some(params) => Ok(params),
             None => {
-                let params = Params::<EqAffine>::new(K);
+                let params = Params::<EqAffine>::new(configured_k());
                 write_cached_params(&path, &params)?;
                 Ok(params)
             }
@@ -121,16 +131,13 @@ fn public_instances(inputs: [Fp; 3]) -> Vec<Vec<Fp>> {
     inputs.into_iter().map(|value| vec![value]).collect()
 }
 
-#[cfg(test)]
-use halo2_proofs::dev::MockProver;
-
 pub fn debug_mock_prover(circuit: &ZkRingCircuit) -> Result<(), Halo2Error> {
     let instances = public_instances(
         circuit
             .public_inputs()
             .map_err(Halo2Error::MissingWitness)?,
     );
-    let prover = MockProver::run(K, &circuit.clone(), instances)
+    let prover = MockProver::run(configured_k(), &circuit.clone(), instances)
         .map_err(|err| Halo2Error::Proving(err.to_string()))?;
     prover
         .verify()
@@ -172,9 +179,19 @@ pub fn prove_witness(circuit: &ZkRingCircuit) -> Result<Proof, Halo2Error> {
     )
     .map_err(|err| Halo2Error::Proving(err.to_string()))?;
 
-    Ok(Proof {
+    let proof = Proof {
         bytes: transcript.finalize(),
-    })
+    };
+
+    if env::var_os("NAZGUL_ZKP_DEBUG_MOCK").is_some() {
+        if let Ok([msg, root, tag]) = prepared.public_inputs() {
+            if let Err(err) = verify_public_inputs(msg, root, tag, &proof) {
+                eprintln!("self-verify failure: {err}");
+            }
+        }
+    }
+
+    Ok(proof)
 }
 
 pub fn verify_public_inputs(

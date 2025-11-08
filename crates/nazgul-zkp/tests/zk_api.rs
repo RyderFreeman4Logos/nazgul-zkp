@@ -1,7 +1,20 @@
+#[cfg(feature = "halo2")]
+use halo2_poseidon::{ConstantLength, Hash as PoseidonHash, P128Pow5T3};
+#[cfg(feature = "halo2")]
+use nazgul_zkp::halo2;
 use nazgul_zkp::zk::types::{DomainTag, PublicKey, RingProof, SigningKey};
+#[cfg(feature = "halo2")]
+use nazgul_zkp::zk::{circuit::ZkRingCircuit, constants::MERKLE_DEPTH};
 use nazgul_zkp::{
     RingSigner, ring_commit, ring_membership_proof, ring_membership_verify, ring_sign, ring_verify,
 };
+#[cfg(feature = "halo2")]
+use pasta_curves::{
+    Fp,
+    group::ff::{Field, PrimeField},
+};
+#[cfg(feature = "halo2")]
+use sha3::{Digest, Sha3_256};
 
 #[test]
 fn ring_commit_rejects_empty_set() {
@@ -26,23 +39,16 @@ fn placeholder_sign_flow_is_callable() {
 #[cfg(feature = "halo2")]
 #[test]
 fn halo2_ring_sign_and_verify() {
-    let members: Vec<_> = (0..4)
-        .map(|i| {
-            let mut bytes = [0u8; 32];
-            bytes[0] = i as u8;
-            PublicKey::from_bytes(bytes)
-        })
-        .collect();
+    let (members, circuit) = build_test_circuit();
+    halo2::debug_mock_prover(&circuit).expect("circuit satisfies constraints");
+
     let sk = SigningKey::from_bytes([42u8; 32]);
     let ctx = RingSigner::new(sk, &members, b"zk-msg")
         .with_domain(DomainTag::new(*b"domain-for-tests"))
         .with_member_index(2);
 
     let signature = ring_sign(ctx).expect("proof should be created");
-    assert_ne!(
-        signature.message_digest,
-        *signature.link_tag.as_ref().expect("link tag").as_bytes()
-    );
+    assert_merkle_path_matches(&members, &signature);
     ring_verify(&signature, b"zk-msg").expect("valid proof verifies");
     assert!(ring_verify(&signature, b"tampered").is_err());
 }
@@ -66,4 +72,80 @@ fn merkle_proof_roundtrip() {
     assert!(!ring_membership_verify(&root, &members[2], &bad));
 
     assert!(ring_membership_proof(&members, members.len()).is_err());
+}
+
+#[cfg(feature = "halo2")]
+fn build_test_circuit() -> (Vec<PublicKey>, ZkRingCircuit) {
+    let members: Vec<_> = (0..4)
+        .map(|i| {
+            let mut bytes = [0u8; 32];
+            bytes[0] = i as u8;
+            PublicKey::from_bytes(bytes)
+        })
+        .collect();
+    let index = 2;
+    let sk = SigningKey::from_bytes([42u8; 32]);
+    let (root, proof) = ring_membership_proof(&members, index).expect("valid proof");
+
+    let mut hasher = Sha3_256::new();
+    hasher.update(b"zk-msg");
+    let digest = hasher.finalize();
+    let mut message_digest = [0u8; 32];
+    message_digest.copy_from_slice(&digest);
+
+    let link_tag =
+        nazgul_zkp::zk::api::derive_link_tag(&sk, Some(DomainTag::new(*b"domain-for-tests")));
+    let membership_path = proof.to_field_path_of_depth(MERKLE_DEPTH);
+    let circuit = ZkRingCircuit::new(message_digest, *root.as_bytes())
+        .with_link_tag(*link_tag.as_bytes())
+        .with_signer_pubkey(members[index])
+        .with_membership_path(membership_path);
+
+    (members, circuit)
+}
+
+#[cfg(feature = "halo2")]
+fn assert_merkle_path_matches(members: &[PublicKey], signature: &nazgul_zkp::ZkRingSignature) {
+    let membership = signature
+        .membership_proof
+        .as_ref()
+        .expect("membership proof present");
+    let index = membership.leaf_index();
+    let mut current = hash_leaf_local(&members[index]);
+    for (level, sibling_bytes) in membership.siblings().iter().enumerate().take(MERKLE_DEPTH) {
+        let sibling = fp_from_canonical_bytes(sibling_bytes);
+        let is_right = (index >> level) & 1 == 1;
+        current = if is_right {
+            poseidon_merge_local(sibling, current)
+        } else {
+            poseidon_merge_local(current, sibling)
+        };
+    }
+    assert_eq!(
+        current.to_repr(),
+        *signature.ring_root.as_bytes(),
+        "computed root should match signature root"
+    );
+}
+
+#[cfg(feature = "halo2")]
+fn fp_from_canonical_bytes(bytes: &[u8; 32]) -> Fp {
+    let mut repr = <Fp as PrimeField>::Repr::default();
+    repr.copy_from_slice(bytes);
+    Fp::from_repr(repr).unwrap_or_else(|| Fp::ZERO)
+}
+
+#[cfg(feature = "halo2")]
+fn hash_leaf_local(pk: &PublicKey) -> Fp {
+    let mut hasher = Sha3_256::new();
+    hasher.update(pk.as_bytes());
+    let digest = hasher.finalize();
+    let mut bytes = [0u8; 32];
+    bytes.copy_from_slice(&digest);
+    fp_from_canonical_bytes(&bytes)
+}
+
+#[cfg(feature = "halo2")]
+fn poseidon_merge_local(left: Fp, right: Fp) -> Fp {
+    PoseidonHash::<Fp, P128Pow5T3, ConstantLength<2>, 3, 2>::init().hash([left, right])
 }
