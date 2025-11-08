@@ -11,9 +11,9 @@ use curve25519_dalek::{
 use rand_core::{CryptoRng, RngCore};
 use sha3::digest::{Digest, generic_array::typenum::U64};
 
-#[cfg(feature = "halo2_proofs")]
+#[cfg(feature = "halo2")]
 use crate::halo2;
-#[cfg(feature = "halo2_proofs")]
+#[cfg(feature = "halo2")]
 use halo2_proofs::pasta::Fp as HaloScalar;
 
 fn hash_digest_to_point(digest: &[u8]) -> RistrettoPoint {
@@ -26,7 +26,7 @@ fn hash_digest_to_point(digest: &[u8]) -> RistrettoPoint {
     RistrettoPoint::from_uniform_bytes(&uniform)
 }
 
-#[cfg(feature = "halo2_proofs")]
+#[cfg(feature = "halo2")]
 fn digest_to_fr(bytes: &[u8]) -> HaloScalar {
     let mut limbs = [0u64; 4];
     for (i, limb) in limbs.iter_mut().enumerate() {
@@ -44,7 +44,7 @@ fn digest_to_fr(bytes: &[u8]) -> HaloScalar {
 pub struct BLSAG {
     pub(crate) key_image: RistrettoPoint,
     pub(crate) link_tag: RistrettoPoint,
-    #[cfg(feature = "halo2_proofs")]
+    #[cfg(feature = "halo2")]
     pub(crate) halo2_proof: halo2::Proof,
 }
 
@@ -79,7 +79,7 @@ impl SignRef<Scalar> for BLSAG {
         let digest_bytes = digest.as_ref();
         let link_tag = hash_digest_to_point(digest_bytes);
 
-        #[cfg(feature = "halo2_proofs")]
+        #[cfg(feature = "halo2")]
         let halo2_proof =
             halo2::prove_link_tag(digest_to_fr(digest_bytes), digest_to_fr(digest_bytes))
                 .map_err(|err| SignatureError::Halo2(err.to_string()))?;
@@ -87,7 +87,7 @@ impl SignRef<Scalar> for BLSAG {
         Ok(Self {
             key_image: public_key,
             link_tag,
-            #[cfg(feature = "halo2_proofs")]
+            #[cfg(feature = "halo2")]
             halo2_proof,
         })
     }
@@ -110,7 +110,7 @@ impl VerifyRef for BLSAG {
             return false;
         }
 
-        #[cfg(feature = "halo2_proofs")]
+        #[cfg(feature = "halo2")]
         {
             if halo2::verify_link_tag(
                 digest_to_fr(digest_bytes),

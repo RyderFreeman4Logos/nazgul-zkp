@@ -5,13 +5,15 @@
 
 pub mod blsag;
 pub mod error;
-#[cfg(feature = "halo2_proofs")]
+#[cfg(feature = "halo2")]
 pub mod halo2;
 pub mod keypair;
 pub mod ring;
 pub mod traits;
+pub mod zk;
 
 pub use blsag::BLSAG;
 pub use error::SignatureError;
 pub use keypair::KeyPair;
 pub use ring::{PrecomputedRingData, Ring};
+pub use zk::{RingCommitment, ZkRingSignature, ring_commit, ring_sign, ring_verify};

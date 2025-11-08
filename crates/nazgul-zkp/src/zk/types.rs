@@ -1,0 +1,115 @@
+use sha3::{Digest, Sha3_256};
+
+/// Fixed-size wrapper around a compressed public key.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct PublicKey([u8; 32]);
+
+impl PublicKey {
+    pub fn from_bytes(bytes: [u8; 32]) -> Self {
+        Self(bytes)
+    }
+
+    pub fn as_bytes(&self) -> &[u8; 32] {
+        &self.0
+    }
+}
+
+/// Wrapper around a secret scalar.  In the final design this will represent a
+/// Pallas/Jubjub scalar that feeds the Halo2 ECC gadget.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SigningKey([u8; 32]);
+
+impl SigningKey {
+    pub fn from_bytes(bytes: [u8; 32]) -> Self {
+        Self(bytes)
+    }
+
+    pub fn as_bytes(&self) -> &[u8; 32] {
+        &self.0
+    }
+}
+
+/// Optional domain separation tag that governs whether two signatures are
+/// linkable.  Keeping it short and fixed-size simplifies hashing for now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct DomainTag([u8; 16]);
+
+impl DomainTag {
+    pub fn new(tag: [u8; 16]) -> Self {
+        Self(tag)
+    }
+
+    pub fn as_bytes(&self) -> &[u8; 16] {
+        &self.0
+    }
+}
+
+/// Commitment to the ring membership set (e.g., a Merkle root).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct RingCommitment([u8; 32]);
+
+impl RingCommitment {
+    pub fn from_bytes(bytes: [u8; 32]) -> Self {
+        Self(bytes)
+    }
+
+    pub fn zero() -> Self {
+        Self([0u8; 32])
+    }
+
+    pub fn as_bytes(&self) -> &[u8; 32] {
+        &self.0
+    }
+}
+
+/// Nullifier / link tag emitted by the ZK proof.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct LinkTag([u8; 32]);
+
+impl LinkTag {
+    pub fn new(bytes: [u8; 32]) -> Self {
+        Self(bytes)
+    }
+
+    pub fn as_bytes(&self) -> &[u8; 32] {
+        &self.0
+    }
+
+    pub fn from_key_material(sk: &SigningKey, domain: Option<DomainTag>) -> Self {
+        let mut hasher = Sha3_256::new();
+        hasher.update(sk.as_bytes());
+        if let Some(tag) = domain {
+            hasher.update(tag.as_bytes());
+        }
+        let digest = hasher.finalize();
+        let mut bytes = [0u8; 32];
+        bytes.copy_from_slice(&digest);
+        Self(bytes)
+    }
+}
+
+/// Serialized Halo2 proof plus metadata.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZkRingSignature {
+    pub proof: Vec<u8>,
+    pub ring_root: RingCommitment,
+    pub message_digest: [u8; 32],
+    pub link_tag: Option<LinkTag>,
+}
+
+impl ZkRingSignature {
+    pub fn empty() -> Self {
+        Self {
+            proof: Vec::new(),
+            ring_root: RingCommitment::zero(),
+            message_digest: [0u8; 32],
+            link_tag: None,
+        }
+    }
+}
+
+impl Default for ZkRingSignature {
+    fn default() -> Self {
+        Self::empty()
+    }
+}

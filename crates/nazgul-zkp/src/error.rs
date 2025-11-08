@@ -9,7 +9,18 @@ pub enum SignatureError {
     SignerNotFound,
     #[error("invalid secret key bytes")]
     InvalidSecretKey,
-    #[cfg(feature = "halo2_proofs")]
+    #[cfg(feature = "halo2")]
     #[error("halo2 proof error: {0}")]
     Halo2(String),
+}
+
+/// Errors emitted by the Halo2-based ring signature API.
+#[derive(Debug, Error, PartialEq, Eq)]
+pub enum ZkRingError {
+    #[error("the halo2 feature is required for this operation")]
+    FeatureDisabled,
+    #[error("{0} functionality has not been implemented yet")]
+    Unimplemented(&'static str),
+    #[error("invalid ring input: {0}")]
+    InvalidInput(&'static str),
 }
