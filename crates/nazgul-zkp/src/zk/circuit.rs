@@ -13,22 +13,23 @@
 use pasta_curves::Fp;
 
 #[cfg(feature = "halo2")]
-pub struct ZkRingCircuit<'a> {
+#[derive(Clone, Debug)]
+pub struct ZkRingCircuit {
     pub message_digest: [u8; 32],
     pub link_tag: Option<[u8; 32]>,
     pub ring_root: [u8; 32],
-    pub membership_path: Option<&'a [(Fp, bool)]>,
+    pub membership_path: Vec<(Fp, bool)>,
     pub signer_pubkey: Option<[u8; 32]>,
 }
 
 #[cfg(feature = "halo2")]
-impl<'a> ZkRingCircuit<'a> {
+impl ZkRingCircuit {
     pub fn new(message_digest: [u8; 32], ring_root: [u8; 32]) -> Self {
         Self {
             message_digest,
             link_tag: None,
             ring_root,
-            membership_path: None,
+            membership_path: Vec::new(),
             signer_pubkey: None,
         }
     }
@@ -38,8 +39,8 @@ impl<'a> ZkRingCircuit<'a> {
         self
     }
 
-    pub fn with_membership_path(mut self, path: &'a [(Fp, bool)]) -> Self {
-        self.membership_path = Some(path);
+    pub fn with_membership_path(mut self, path: Vec<(Fp, bool)>) -> Self {
+        self.membership_path = path;
         self
     }
 

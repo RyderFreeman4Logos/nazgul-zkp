@@ -15,6 +15,9 @@ use halo2_proofs::{
     poly::{Rotation, commitment::Params},
     transcript::{Blake2bRead, Blake2bWrite, Challenge255},
 };
+
+use crate::zk::circuit::ZkRingCircuit;
+use crate::zk::types::field_from_bytes;
 use rand::rngs::OsRng;
 use thiserror::Error;
 
@@ -34,6 +37,8 @@ pub enum Halo2Error {
     Proving(String),
     #[error("failed to verify halo2 proof: {0}")]
     Verification(String),
+    #[error("missing witness data: {0}")]
+    MissingWitness(&'static str),
 }
 
 #[derive(Clone, Debug, Default)]
@@ -155,6 +160,27 @@ pub fn prove_link_tag(message: Fp, link_tag: Fp) -> Result<Proof, Halo2Error> {
     Ok(Proof {
         bytes: transcript.finalize(),
     })
+}
+
+pub fn prove_witness(inputs: &ZkRingCircuit) -> Result<Proof, Halo2Error> {
+    let link_tag = inputs
+        .link_tag
+        .ok_or(Halo2Error::MissingWitness("link_tag"))?;
+    prove_link_tag(
+        field_from_bytes(&inputs.message_digest),
+        field_from_bytes(&link_tag),
+    )
+}
+
+pub fn verify_witness(inputs: &ZkRingCircuit, proof: &Proof) -> Result<(), Halo2Error> {
+    let link_tag = inputs
+        .link_tag
+        .ok_or(Halo2Error::MissingWitness("link_tag"))?;
+    verify_link_tag(
+        field_from_bytes(&inputs.message_digest),
+        field_from_bytes(&link_tag),
+        proof,
+    )
 }
 
 pub fn verify_link_tag(message: Fp, link_tag: Fp, proof: &Proof) -> Result<(), Halo2Error> {

@@ -9,8 +9,6 @@ use crate::halo2;
 #[cfg(feature = "halo2")]
 use crate::zk::circuit::ZkRingCircuit;
 #[cfg(feature = "halo2")]
-use crate::zk::types::field_from_bytes;
-#[cfg(feature = "halo2")]
 use sha3::{Digest, Sha3_256};
 
 /// Computes the commitment that represents the current ring membership set.
@@ -74,16 +72,13 @@ pub fn ring_sign(ctx: RingSigner<'_>) -> Result<ZkRingSignature, ZkRingError> {
     let link_tag = derive_link_tag(&ctx.signing_key, ctx.domain);
 
     let membership_path = membership_proof.to_field_path();
-    let _circuit = ZkRingCircuit::new(message_digest, *ring_root.as_bytes())
+    let circuit = ZkRingCircuit::new(message_digest, *ring_root.as_bytes())
         .with_link_tag(*link_tag.as_bytes())
         .with_signer_pubkey(*ctx.members[index].as_bytes())
-        .with_membership_path(&membership_path);
+        .with_membership_path(membership_path);
 
-    let halo2_proof = halo2::prove_link_tag(
-        field_from_bytes(&message_digest),
-        field_from_bytes(link_tag.as_bytes()),
-    )
-    .map_err(|err| ZkRingError::Halo2(err.to_string()))?;
+    let halo2_proof =
+        halo2::prove_witness(&circuit).map_err(|err| ZkRingError::Halo2(err.to_string()))?;
 
     Ok(ZkRingSignature {
         proof: halo2_proof.bytes,
@@ -128,9 +123,14 @@ pub fn ring_verify(sig: &ZkRingSignature, message: &[u8]) -> Result<(), ZkRingEr
         return Err(ZkRingError::InvalidInput("message mismatch"));
     }
 
-    halo2::verify_link_tag(
-        field_from_bytes(&sig.message_digest),
-        field_from_bytes(link_tag.as_bytes()),
+    let membership_path = membership.to_field_path();
+    let circuit = ZkRingCircuit::new(sig.message_digest, *sig.ring_root.as_bytes())
+        .with_link_tag(*link_tag.as_bytes())
+        .with_signer_pubkey(*signer_pk.as_bytes())
+        .with_membership_path(membership_path);
+
+    halo2::verify_witness(
+        &circuit,
         &halo2::Proof {
             bytes: sig.proof.clone(),
         },
