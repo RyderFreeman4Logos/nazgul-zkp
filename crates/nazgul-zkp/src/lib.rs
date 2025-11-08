@@ -5,6 +5,8 @@
 
 pub mod blsag;
 pub mod error;
+#[cfg(feature = "halo2_proofs")]
+pub mod halo2;
 pub mod keypair;
 pub mod ring;
 pub mod traits;

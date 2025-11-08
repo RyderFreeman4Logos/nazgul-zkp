@@ -9,4 +9,7 @@ pub enum SignatureError {
     SignerNotFound,
     #[error("invalid secret key bytes")]
     InvalidSecretKey,
+    #[cfg(feature = "halo2_proofs")]
+    #[error("halo2 proof error: {0}")]
+    Halo2(String),
 }
