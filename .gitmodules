@@ -1,0 +1,4 @@
+[submodule "external/nazgul"]
+	path = external/nazgul
+	url = https://github.com/RyderFreeman4Logos/nazgul
+	branch = feature/blsag-only
