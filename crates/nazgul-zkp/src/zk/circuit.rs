@@ -4,6 +4,10 @@
 //! crate can reference a `ZkRingCircuit`.  Once the Merkle and ECC gadgets are
 //! wired up we will replace the placeholder logic with the actual
 //! ConstraintSystem implementation.
+//!
+//! TODO: Integrate `halo2_gadgets::sinsemilla::merkle` and ECC chips so that
+//! this struct directly feeds the Halo2 circuit instead of being an inert
+//! container.
 
 #[cfg(feature = "halo2")]
 use pasta_curves::Fp;

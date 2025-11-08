@@ -1,5 +1,12 @@
 //! Halo2 helper circuit ensuring the deterministic link tag matches the
 //! message digest published with the signature.
+//!
+//! TODO:
+//! - Replace this placeholder "message == link_tag" circuit with the full
+//!   ZK-ring design described in AGENTS.md: include Merkle inclusion, ECC
+//!   knowledge, and link-tag computation.
+//! - Accept a `ZkRingCircuit` witness bundle instead of the current
+//!   `message`/`link_tag` scalars once the actual circuit logic is ported.
 
 use halo2_proofs::{
     circuit::{AssignedCell, Layouter, SimpleFloorPlanner, Value},
