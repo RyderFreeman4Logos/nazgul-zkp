@@ -219,17 +219,29 @@ impl RingProof {
 
     #[cfg(feature = "halo2")]
     pub fn to_field_path_of_depth(&self, depth: usize) -> Vec<(Fp, bool)> {
-        let mut path = Vec::with_capacity(depth);
+        let siblings = self.field_siblings_of_depth(depth);
+        siblings
+            .into_iter()
+            .enumerate()
+            .map(|(level, sibling)| {
+                let is_right = (self.leaf_index >> level) & 1 == 1;
+                (sibling, is_right)
+            })
+            .collect()
+    }
+
+    #[cfg(feature = "halo2")]
+    pub fn field_siblings_of_depth(&self, depth: usize) -> Vec<Fp> {
+        let mut siblings = Vec::with_capacity(depth);
         for level in 0..depth {
-            let sibling = if level < self.siblings.len() {
+            let value = if level < self.siblings.len() {
                 field_from_canonical_bytes(&self.siblings[level])
             } else {
                 Fp::ZERO
             };
-            let is_right = (self.leaf_index >> level) & 1 == 1;
-            path.push((sibling, is_right));
+            siblings.push(value);
         }
-        path
+        siblings
     }
 }
 
