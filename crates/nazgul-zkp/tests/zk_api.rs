@@ -4,6 +4,8 @@ use halo2_poseidon::{ConstantLength, Hash as PoseidonHash, P128Pow5T3};
 use nazgul_zkp::halo2;
 use nazgul_zkp::zk::types::{DomainTag, PublicKey, RingProof, SigningKey};
 use nazgul_zkp::zk::types::ZkRingSignature;
+use nazgul_zkp::traits::Derivable;
+use sha3::Sha3_512;
 #[cfg(feature = "halo2")]
 use nazgul_zkp::zk::{circuit::ZkRingCircuit, constants::MERKLE_DEPTH};
 use nazgul_zkp::{
@@ -125,6 +127,16 @@ fn signature_serde_roundtrip() {
     let enc = sig.to_bytes();
     let dec = ZkRingSignature::from_bytes(&enc).expect("decode");
     assert_eq!(sig, dec);
+}
+
+#[test]
+fn non_hardened_derivation_is_deterministic_and_changes_key() {
+    let parent = SigningKey::from_bytes([7u8;32]);
+    let child1: SigningKey = Derivable::derive_child::<Sha3_512>(&parent, b"path/0");
+    let child2: SigningKey = Derivable::derive_child::<Sha3_512>(&parent, b"path/0");
+    let child3: SigningKey = Derivable::derive_child::<Sha3_512>(&parent, b"path/1");
+    assert_eq!(child1.as_bytes(), child2.as_bytes());
+    assert_ne!(child1.as_bytes(), child3.as_bytes());
 }
 
 #[cfg(feature = "halo2")]

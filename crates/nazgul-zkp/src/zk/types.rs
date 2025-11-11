@@ -15,6 +15,7 @@ use rand_chacha::ChaCha20Rng;
 use rand_core::SeedableRng;
 
 use crate::error::ZkRingError;
+use crate::traits::Derivable;
 
 /// Fixed-size wrapper around a compressed public key.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -70,6 +71,33 @@ impl SigningKey {
             let point = (pallas::Point::generator() * scalar).to_affine();
             PublicKey::from_affine(point)
         })
+    }
+}
+
+impl Derivable for SigningKey {
+    fn derive_child<Hash>(&self, derivation_data: &[u8]) -> Self
+    where
+        Hash: Digest<OutputSize = sha3::digest::generic_array::typenum::U64> + Clone + Default,
+    {
+        // Deterministic child: seed = SHA3(secret || data), then sample scalar via ChaCha20Rng.
+        let mut hasher = Hash::default();
+        hasher.update(self.as_bytes());
+        hasher.update(derivation_data);
+        let wide = hasher.finalize();
+        let mut seed = [0u8; 32];
+        // Fold the 64-byte digest into 32-byte seed by XOR halves (keeps determinism, reduces deps).
+        for i in 0..32 { seed[i] = wide[i] ^ wide[i + 32]; }
+        #[cfg(feature = "halo2")]
+        {
+            let mut rng = ChaCha20Rng::from_seed(seed);
+            let child = pallas::Scalar::random(&mut rng);
+            SigningKey::from_scalar(child)
+        }
+        #[cfg(not(feature = "halo2"))]
+        {
+            // Fallback: directly return hashed seed as bytes; caller cannot use ECC without halo2.
+            SigningKey::from_bytes(seed)
+        }
     }
 }
 
