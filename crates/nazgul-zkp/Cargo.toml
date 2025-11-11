@@ -19,5 +19,9 @@ once_cell = "1.19.0"
 
 [features]
 default = []
-halo2 = ["dep:halo2_proofs", "dep:halo2_gadgets"]
+halo2 = [
+    "dep:halo2_proofs",
+    "dep:halo2_gadgets",
+    "halo2_proofs/multicore",
+]
 compat-experimental = []
