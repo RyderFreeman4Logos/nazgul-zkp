@@ -14,6 +14,7 @@ use halo2_proofs::{
 };
 use once_cell::sync::OnceCell;
 use rand::rngs::OsRng;
+use rand_core::{CryptoRng, RngCore};
 use std::{
     collections::HashMap,
     env,
@@ -161,6 +162,15 @@ pub fn debug_mock_prover(circuit: &ZkRingCircuit) -> Result<(), Halo2Error> {
 }
 
 pub fn prove_witness(circuit: &ZkRingCircuit) -> Result<Proof, Halo2Error> {
+    let mut rng = OsRng;
+    prove_witness_with_rng(circuit, &mut rng)
+}
+
+/// Same as `prove_witness` but allows callers (e.g. wasm) to inject a RNG.
+pub fn prove_witness_with_rng<R: RngCore + CryptoRng>(
+    circuit: &ZkRingCircuit,
+    rng: &mut R,
+) -> Result<Proof, Halo2Error> {
     let prepared = circuit.clone();
     prepared
         .ensure_ready()
@@ -187,13 +197,12 @@ pub fn prove_witness(circuit: &ZkRingCircuit) -> Result<Proof, Halo2Error> {
     let instance_slices = [instance_refs.as_slice()];
 
     let mut transcript = Blake2bWrite::<_, EqAffine, Challenge255<EqAffine>>::init(vec![]);
-    let mut rng = OsRng;
     plonk::create_proof::<EqAffine, Challenge255<EqAffine>, _, _, _>(
         params,
         pk.as_ref(),
         std::slice::from_ref(&prepared),
         &instance_slices,
-        &mut rng,
+        rng,
         &mut transcript,
     )
     .map_err(|err| Halo2Error::Proving(err.to_string()))?;
