@@ -62,6 +62,15 @@ fn halo2_ring_sign_and_verify() {
 
 #[cfg(feature = "halo2")]
 #[test]
+fn halo2_ring_sign_and_verify_quick() {
+    let (signers, members) = sample_members(3);
+    let index = 1usize;
+    let (_root, proof) = ring_membership_proof(&members, index).expect("valid proof");
+    assert!(ring_membership_verify(&_root, &members[index], &proof));
+}
+
+#[cfg(feature = "halo2")]
+#[test]
 fn halo2_ring_sign_and_verify_smoke() {
     let (signers, members) = sample_members(3);
     let circuit = build_test_circuit(&members, &signers, 1, Some(0));
