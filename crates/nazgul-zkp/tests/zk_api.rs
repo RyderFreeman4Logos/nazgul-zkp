@@ -12,6 +12,7 @@ use nazgul_zkp::{
 use pasta_curves::{
     Fp,
     group::ff::{Field, PrimeField},
+    pallas,
 };
 #[cfg(feature = "halo2")]
 use sha3::{Digest, Sha3_256};
@@ -39,10 +40,11 @@ fn placeholder_sign_flow_is_callable() {
 #[cfg(feature = "halo2")]
 #[test]
 fn halo2_ring_sign_and_verify() {
-    let (members, circuit) = build_test_circuit();
+    let (signers, members) = sample_members(4);
+    let circuit = build_test_circuit(&members, &signers, 2);
     halo2::debug_mock_prover(&circuit).expect("circuit satisfies constraints");
 
-    let sk = SigningKey::from_bytes([42u8; 32]);
+    let sk = signers[2];
     let ctx = RingSigner::new(sk, &members, b"zk-msg")
         .with_domain(DomainTag::new(*b"domain-for-tests"))
         .with_member_index(2);
@@ -75,17 +77,13 @@ fn merkle_proof_roundtrip() {
 }
 
 #[cfg(feature = "halo2")]
-fn build_test_circuit() -> (Vec<PublicKey>, ZkRingCircuit) {
-    let members: Vec<_> = (0..4)
-        .map(|i| {
-            let mut bytes = [0u8; 32];
-            bytes[0] = i as u8;
-            PublicKey::from_bytes(bytes)
-        })
-        .collect();
-    let index = 2;
-    let sk = SigningKey::from_bytes([42u8; 32]);
-    let (root, proof) = ring_membership_proof(&members, index).expect("valid proof");
+fn build_test_circuit(
+    members: &[PublicKey],
+    signers: &[SigningKey],
+    index: usize,
+) -> ZkRingCircuit {
+    let sk = signers[index];
+    let (root, proof) = ring_membership_proof(members, index).expect("valid proof");
 
     let mut hasher = Sha3_256::new();
     hasher.update(b"zk-msg");
@@ -96,12 +94,18 @@ fn build_test_circuit() -> (Vec<PublicKey>, ZkRingCircuit) {
     let link_tag =
         nazgul_zkp::zk::api::derive_link_tag(&sk, Some(DomainTag::new(*b"domain-for-tests")));
     let membership_path = proof.to_field_path_of_depth(MERKLE_DEPTH);
-    let circuit = ZkRingCircuit::new(message_digest, *root.as_bytes())
+    let signer_point = members[index].to_affine().expect("valid pk");
+    let signer_scalar = sk.to_scalar().expect("valid scalar");
+    let layer_limit = std::env::var("NAZGUL_ZKP_MERKLE_LAYERS")
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .map(|value: usize| value.min(MERKLE_DEPTH));
+    ZkRingCircuit::new(message_digest, *root.as_bytes())
         .with_link_tag(*link_tag.as_bytes())
-        .with_signer_pubkey(members[index])
-        .with_membership_path(membership_path);
-
-    (members, circuit)
+        .with_signer_point(members[index], signer_point)
+        .with_signer_scalar(signer_scalar)
+        .with_membership_path(membership_path)
+        .with_merkle_layers(layer_limit)
 }
 
 #[cfg(feature = "halo2")]
@@ -126,6 +130,20 @@ fn assert_merkle_path_matches(members: &[PublicKey], signature: &nazgul_zkp::ZkR
         *signature.ring_root.as_bytes(),
         "computed root should match signature root"
     );
+}
+
+#[cfg(feature = "halo2")]
+fn sample_members(count: usize) -> (Vec<SigningKey>, Vec<PublicKey>) {
+    (0..count)
+        .map(|i| {
+            let scalar = pallas::Scalar::from((i + 1) as u64);
+            let sk = SigningKey::from_scalar(scalar);
+            let pk = sk
+                .derive_public_key()
+                .expect("scalar should map to a valid public key");
+            (sk, pk)
+        })
+        .unzip()
 }
 
 #[cfg(feature = "halo2")]

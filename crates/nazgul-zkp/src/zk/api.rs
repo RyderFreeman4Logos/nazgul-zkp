@@ -10,7 +10,10 @@ use crate::zk::types::{
 #[cfg(feature = "halo2")]
 use crate::zk::types::{field_from_canonical_bytes, field_from_hash_bytes};
 #[cfg(feature = "halo2")]
-use pasta_curves::group::ff::PrimeField;
+use pasta_curves::{
+    group::{Curve, Group, ff::PrimeField},
+    pallas,
+};
 
 #[cfg(feature = "halo2")]
 use crate::halo2;
@@ -69,6 +72,25 @@ pub fn ring_sign(ctx: RingSigner<'_>) -> Result<ZkRingSignature, ZkRingError> {
         .member_index
         .ok_or(ZkRingError::InvalidInput("member_index is required"))?;
 
+    let signer_scalar = ctx
+        .signing_key
+        .to_scalar()
+        .ok_or(ZkRingError::InvalidInput(
+            "signing key is not a Pallas scalar",
+        ))?;
+    let signer_point = ctx.members[index]
+        .to_affine()
+        .ok_or(ZkRingError::InvalidInput(
+            "ring member is not a valid Pallas key",
+        ))?;
+    let derived_point = (pallas::Point::generator() * signer_scalar).to_affine();
+    let derived_pk = PublicKey::from_affine(derived_point);
+    if derived_pk != ctx.members[index] {
+        return Err(ZkRingError::InvalidInput(
+            "signing key does not match the selected ring member",
+        ));
+    }
+
     let (ring_root, membership_proof) = ring_membership_proof(ctx.members, index)?;
     let layer_limit = merkle_layer_limit();
     let circuit_root = circuit_ring_root(
@@ -102,7 +124,8 @@ pub fn ring_sign(ctx: RingSigner<'_>) -> Result<ZkRingSignature, ZkRingError> {
     }
     let circuit = ZkRingCircuit::new(message_digest, *circuit_root.as_bytes())
         .with_link_tag(*link_tag.as_bytes())
-        .with_signer_pubkey(ctx.members[index])
+        .with_signer_point(ctx.members[index], signer_point)
+        .with_signer_scalar(signer_scalar)
         .with_membership_path(membership_path)
         .with_merkle_layers(layer_limit);
 

@@ -3,7 +3,11 @@ use sha3::{Digest, Sha3_256};
 #[cfg(feature = "halo2")]
 use pasta_curves::{
     Fp,
-    group::ff::{Field, PrimeField},
+    group::{
+        Curve, Group, GroupEncoding,
+        ff::{Field, PrimeField},
+    },
+    pallas,
 };
 #[cfg(feature = "halo2")]
 use rand_chacha::ChaCha20Rng;
@@ -22,6 +26,16 @@ impl PublicKey {
     pub fn as_bytes(&self) -> &[u8; 32] {
         &self.0
     }
+
+    #[cfg(feature = "halo2")]
+    pub fn from_affine(point: pallas::Affine) -> Self {
+        Self(point.to_bytes())
+    }
+
+    #[cfg(feature = "halo2")]
+    pub fn to_affine(&self) -> Option<pallas::Affine> {
+        pallas::Affine::from_bytes(self.as_bytes()).into()
+    }
 }
 
 /// Wrapper around a secret scalar.  In the final design this will represent a
@@ -36,6 +50,24 @@ impl SigningKey {
 
     pub fn as_bytes(&self) -> &[u8; 32] {
         &self.0
+    }
+
+    #[cfg(feature = "halo2")]
+    pub fn from_scalar(scalar: pallas::Scalar) -> Self {
+        Self(scalar.to_repr())
+    }
+
+    #[cfg(feature = "halo2")]
+    pub fn to_scalar(&self) -> Option<pallas::Scalar> {
+        pallas::Scalar::from_repr(self.0).into()
+    }
+
+    #[cfg(feature = "halo2")]
+    pub fn derive_public_key(&self) -> Option<PublicKey> {
+        self.to_scalar().map(|scalar| {
+            let point = (pallas::Point::generator() * scalar).to_affine();
+            PublicKey::from_affine(point)
+        })
     }
 }
 

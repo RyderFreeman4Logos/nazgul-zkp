@@ -10,9 +10,13 @@
 use std::convert::TryInto;
 
 #[cfg(feature = "halo2")]
-use halo2_gadgets::poseidon::{
-    Hash, Pow5Chip, Pow5Config,
-    primitives::{ConstantLength, P128Pow5T3},
+use halo2_gadgets::{
+    ecc::{FixedPoint, NonIdentityPoint, ScalarFixed},
+    poseidon::{
+        Hash, Pow5Chip, Pow5Config,
+        primitives::{ConstantLength, P128Pow5T3},
+    },
+    utilities::lookup_range_check::LookupRangeCheckConfig,
 };
 #[cfg(feature = "halo2")]
 use halo2_proofs::{
@@ -25,13 +29,18 @@ use halo2_proofs::{
     poly::Rotation,
 };
 #[cfg(feature = "halo2")]
-use pasta_curves::group::ff::{Field, PrimeField};
+use pasta_curves::{
+    group::{
+        ff::{Field, PrimeField},
+        prime::PrimeCurveAffine,
+    },
+    pallas,
+};
 
 #[cfg(feature = "halo2")]
-use crate::zk::constants::merkle_layer_limit;
-#[cfg(feature = "halo2")]
 use crate::zk::{
-    constants::MERKLE_DEPTH,
+    constants::{MERKLE_DEPTH, merkle_layer_limit},
+    ecc::{RingEccChip, RingEccConfig, RingFullWidth},
     merkle::hash_leaf,
     types::{PublicKey, field_from_canonical_bytes, field_from_hash_bytes},
 };
@@ -56,6 +65,8 @@ pub struct ZkRingCircuit {
     pub membership_path: Vec<(Fp, bool)>,
     pub signer_pubkey: Option<PublicKey>,
     pub merkle_layers: Option<usize>,
+    pub signer_point: Option<pallas::Affine>,
+    pub signer_scalar: Option<pallas::Scalar>,
 }
 
 #[cfg(feature = "halo2")]
@@ -69,6 +80,8 @@ impl Default for ZkRingCircuit {
             membership_path: vec![(Fp::ZERO, false); MERKLE_DEPTH],
             signer_pubkey: None,
             merkle_layers: None,
+            signer_point: None,
+            signer_scalar: None,
         }
     }
 }
@@ -81,9 +94,11 @@ impl ZkRingCircuit {
 
     pub fn blank_with_layers(layers: Option<usize>) -> Self {
         let zero = [0u8; 32];
+        let default_point = pallas::Affine::generator();
         Self::new(zero, zero)
             .with_link_tag(zero)
-            .with_signer_pubkey(PublicKey::from_bytes(zero))
+            .with_signer_point(PublicKey::from_affine(default_point), default_point)
+            .with_signer_scalar(pallas::Scalar::ONE)
             .with_membership_path(vec![(Fp::ZERO, false); MERKLE_DEPTH])
             .with_merkle_layers(layers)
     }
@@ -97,6 +112,8 @@ impl ZkRingCircuit {
             membership_path: Vec::new(),
             signer_pubkey: None,
             merkle_layers: None,
+            signer_point: None,
+            signer_scalar: None,
         }
     }
 
@@ -110,9 +127,23 @@ impl ZkRingCircuit {
         self
     }
 
-    pub fn with_signer_pubkey(mut self, pk: PublicKey) -> Self {
+    pub fn with_signer_pubkey(self, pk: PublicKey) -> Self {
+        if let Some(point) = pk.to_affine() {
+            self.with_signer_point(pk, point)
+        } else {
+            self
+        }
+    }
+
+    pub fn with_signer_point(mut self, pk: PublicKey, point: pallas::Affine) -> Self {
         self.member_leaf = Some(hash_leaf(&pk));
         self.signer_pubkey = Some(pk);
+        self.signer_point = Some(point);
+        self
+    }
+
+    pub fn with_signer_scalar(mut self, scalar: pallas::Scalar) -> Self {
+        self.signer_scalar = Some(scalar);
         self
     }
 
@@ -130,6 +161,12 @@ impl ZkRingCircuit {
         }
         if self.membership_path.len() != MERKLE_DEPTH {
             return Err("membership_path depth");
+        }
+        if self.signer_point.is_none() {
+            return Err("signer_point");
+        }
+        if self.signer_scalar.is_none() {
+            return Err("signer_scalar");
         }
         Ok(())
     }
@@ -153,6 +190,7 @@ pub struct RingConfig {
     swap_right: Column<Advice>,
     direction: Column<Advice>,
     swap_selector: Selector,
+    ecc: RingEccConfig,
     instances: [Column<Instance>; 3],
 }
 
@@ -190,6 +228,31 @@ impl Circuit<Fp> for ZkRingCircuit {
         let message = meta.advice_column();
         let link_tag = meta.advice_column();
         let leaf = meta.advice_column();
+        let ecc_advices = [
+            meta.advice_column(),
+            meta.advice_column(),
+            meta.advice_column(),
+            meta.advice_column(),
+            meta.advice_column(),
+            meta.advice_column(),
+            meta.advice_column(),
+            meta.advice_column(),
+            meta.advice_column(),
+            meta.advice_column(),
+        ];
+        let ecc_lagrange = [
+            meta.fixed_column(),
+            meta.fixed_column(),
+            meta.fixed_column(),
+            meta.fixed_column(),
+            meta.fixed_column(),
+            meta.fixed_column(),
+            meta.fixed_column(),
+            meta.fixed_column(),
+        ];
+        let ecc_lookup = meta.lookup_table_column();
+        let range_check = LookupRangeCheckConfig::configure(meta, ecc_advices[9], ecc_lookup);
+        let ecc = RingEccChip::configure(meta, ecc_advices, ecc_lagrange, range_check);
         let path_current = meta.advice_column();
         let path_sibling = meta.advice_column();
         let swap_left = meta.advice_column();
@@ -246,6 +309,7 @@ impl Circuit<Fp> for ZkRingCircuit {
             swap_right,
             direction,
             swap_selector,
+            ecc,
             instances,
         }
     }
@@ -392,6 +456,10 @@ impl Circuit<Fp> for ZkRingCircuit {
             });
         }
 
+        if matches!(mode, CircuitMode::Full) {
+            self.enforce_public_key_relation(&config, &mut layouter)?;
+        }
+
         layouter.constrain_instance(current.cell(), config.instances[1], 0)?;
 
         Ok(())
@@ -400,6 +468,33 @@ impl Circuit<Fp> for ZkRingCircuit {
 
 #[cfg(not(feature = "halo2"))]
 pub struct ZkRingCircuit;
+
+#[cfg(feature = "halo2")]
+impl ZkRingCircuit {
+    fn enforce_public_key_relation(
+        &self,
+        config: &RingConfig,
+        layouter: &mut impl Layouter<Fp>,
+    ) -> Result<(), Error> {
+        let scalar = Value::known(self.signer_scalar.expect("checked in ensure_ready"));
+        let point = Value::known(self.signer_point.expect("checked in ensure_ready"));
+
+        let ecc_chip = RingEccChip::construct(config.ecc.clone());
+        let signer_point = NonIdentityPoint::new(
+            ecc_chip.clone(),
+            layouter.namespace(|| "ecc_signer_point"),
+            point,
+        )?;
+        let fixed_base = FixedPoint::from_inner(ecc_chip.clone(), RingFullWidth);
+        let scalar_fixed = ScalarFixed::new(
+            ecc_chip.clone(),
+            layouter.namespace(|| "ecc_signer_scalar"),
+            scalar,
+        )?;
+        let (derived_point, _) = fixed_base.mul(layouter.namespace(|| "ecc_mul"), scalar_fixed)?;
+        signer_point.constrain_equal(layouter.namespace(|| "ecc_pk_constraint"), &derived_point)
+    }
+}
 
 #[cfg(feature = "halo2")]
 fn circuit_mode() -> CircuitMode {
