@@ -586,7 +586,7 @@ impl ZkRingCircuit {
         let scalar_base = Value::known(self.signer_scalar_base.expect("checked in ensure_ready"));
         let domain_value = Value::known(self.link_domain.expect("checked in ensure_ready"));
 
-        let (scalar_cell, domain_cell) = layouter.assign_region(
+        let (scalar_cell, domain_cell, sep_cell) = layouter.assign_region(
             || "link_prf_inputs",
             |mut region| {
                 let scalar = region.assign_advice(
@@ -601,7 +601,14 @@ impl ZkRingCircuit {
                     0,
                     || domain_value,
                 )?;
-                Ok((scalar, domain))
+                // Domain separator constant to avoid cross-protocol collisions.
+                let sep = region.assign_advice(
+                    || "link_sep",
+                    config.link_message,
+                    0,
+                    || Value::known(Fp::from(0x4C_54_41_47u64)), // "LTAG"
+                )?;
+                Ok((scalar, domain, sep))
             },
         )?;
 
@@ -611,13 +618,13 @@ impl ZkRingCircuit {
             Fp,
             Pow5Chip<Fp, POSEIDON_WIDTH, POSEIDON_RATE>,
             PoseidonSpec,
-            ConstantLength<2>,
+            ConstantLength<3>,
             POSEIDON_WIDTH,
             POSEIDON_RATE,
         >::init(chip, layouter.namespace(|| "link_poseidon_init"))?;
         let derived = hasher.hash(
             layouter.namespace(|| "link_poseidon_hash"),
-            [scalar_cell, domain_cell],
+            [scalar_cell, domain_cell, sep_cell],
         )?;
         layouter.assign_region(
             || "link_tag equality",

@@ -289,6 +289,8 @@ fn circuit_ring_root(
 
 #[cfg(feature = "halo2")]
 fn poseidon_link_value(scalar_base: Fp, domain: Fp) -> Fp {
-    NativePoseidonHash::<Fp, NativePoseidonSpec, NativePoseidonLen<2>, 3, 2>::init()
-        .hash([scalar_base, domain])
+    // Include a fixed domain-separator constant to avoid cross-protocol tag collisions.
+    let sep = Fp::from(0x4C_54_41_47u64); // "LTAG"
+    NativePoseidonHash::<Fp, NativePoseidonSpec, NativePoseidonLen<3>, 3, 2>::init()
+        .hash([scalar_base, domain, sep])
 }
