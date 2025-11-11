@@ -234,6 +234,7 @@ pub struct RingConfig {
     swap_selector: Selector,
     link_scalar: Column<Advice>,
     link_domain: Column<Advice>,
+    #[allow(dead_code)]
     link_message: Column<Advice>,
     ecc: RingEccConfig,
     instances: [Column<Instance>; 3],
@@ -513,7 +514,7 @@ impl Circuit<Fp> for ZkRingCircuit {
         if matches!(mode, CircuitMode::Full) {
             self.enforce_public_key_relation(&config, &mut layouter)?;
         }
-        self.enforce_link_tag_relation(&config, &mut layouter, &link_cell, &message_cell)?;
+        self.enforce_link_tag_relation(&config, &mut layouter, &link_cell)?;
 
         layouter.constrain_instance(current.cell(), config.instances[1], 0)?;
 
@@ -555,13 +556,11 @@ impl ZkRingCircuit {
         config: &RingConfig,
         layouter: &mut impl Layouter<Fp>,
         link_cell: &AssignedCell<Fp, Fp>,
-        message_cell: &AssignedCell<Fp, Fp>,
     ) -> Result<(), Error> {
         let scalar_base = Value::known(self.signer_scalar_base.expect("checked in ensure_ready"));
         let domain_value = Value::known(self.link_domain.expect("checked in ensure_ready"));
-        let message_value = Value::known(self.message_field.expect("checked in ensure_ready"));
 
-        let (scalar_cell, domain_cell, message_copy) = layouter.assign_region(
+        let (scalar_cell, domain_cell) = layouter.assign_region(
             || "link_prf_inputs",
             |mut region| {
                 let scalar = region.assign_advice(
@@ -576,14 +575,7 @@ impl ZkRingCircuit {
                     0,
                     || domain_value,
                 )?;
-                let message = region.assign_advice(
-                    || "link_message",
-                    config.link_message,
-                    0,
-                    || message_value,
-                )?;
-                region.constrain_equal(message.cell(), message_cell.cell())?;
-                Ok((scalar, domain, message))
+                Ok((scalar, domain))
             },
         )?;
 
@@ -593,13 +585,13 @@ impl ZkRingCircuit {
             Fp,
             Pow5Chip<Fp, POSEIDON_WIDTH, POSEIDON_RATE>,
             PoseidonSpec,
-            ConstantLength<3>,
+            ConstantLength<2>,
             POSEIDON_WIDTH,
             POSEIDON_RATE,
         >::init(chip, layouter.namespace(|| "link_poseidon_init"))?;
         let derived = hasher.hash(
             layouter.namespace(|| "link_poseidon_hash"),
-            [scalar_cell, domain_cell, message_copy],
+            [scalar_cell, domain_cell],
         )?;
         layouter.assign_region(
             || "link_tag equality",

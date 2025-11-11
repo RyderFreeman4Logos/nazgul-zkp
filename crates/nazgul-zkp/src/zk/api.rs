@@ -114,7 +114,7 @@ pub fn ring_sign(ctx: RingSigner<'_>) -> Result<ZkRingSignature, ZkRingError> {
     message_digest.copy_from_slice(&digest);
     let message_field = field_from_hash_bytes(&message_digest);
 
-    let link_tag = derive_link_tag(&ctx.signing_key, ctx.domain, &message_digest);
+    let link_tag = derive_link_tag(&ctx.signing_key, ctx.domain);
     let link_value = link_tag.to_field();
     let link_domain = ctx.domain.map(|d| d.to_field()).unwrap_or_else(Fp::zero);
 
@@ -230,31 +230,18 @@ pub fn ring_membership_verify(
 
 /// Derives the link tag/nullifier for the given signing key and domain.
 #[cfg(feature = "halo2")]
-pub fn derive_link_tag(
-    sk: &SigningKey,
-    domain: Option<DomainTag>,
-    message_digest: &[u8; 32],
-) -> LinkTag {
+pub fn derive_link_tag(sk: &SigningKey, domain: Option<DomainTag>) -> LinkTag {
     if let Some(scalar) = sk.to_scalar() {
         let scalar_base = scalar_to_base_field(scalar);
         let domain_field = domain.map(|d| d.to_field()).unwrap_or_else(Fp::zero);
-        let message_field = field_from_hash_bytes(message_digest);
-        return LinkTag::from_field(poseidon_link_value(
-            scalar_base,
-            domain_field,
-            message_field,
-        ));
+        return LinkTag::from_field(poseidon_link_value(scalar_base, domain_field));
     }
     LinkTag::from_key_material(sk, domain)
 }
 
 /// Derives the link tag/nullifier for the given signing key and domain.
 #[cfg(not(feature = "halo2"))]
-pub fn derive_link_tag(
-    sk: &SigningKey,
-    domain: Option<DomainTag>,
-    _message_digest: &[u8; 32],
-) -> LinkTag {
+pub fn derive_link_tag(sk: &SigningKey, domain: Option<DomainTag>) -> LinkTag {
     LinkTag::from_key_material(sk, domain)
 }
 
@@ -275,10 +262,7 @@ fn circuit_ring_root(
 }
 
 #[cfg(feature = "halo2")]
-fn poseidon_link_value(scalar_base: Fp, domain: Fp, message: Fp) -> Fp {
-    NativePoseidonHash::<Fp, NativePoseidonSpec, NativePoseidonLen<3>, 3, 2>::init().hash([
-        scalar_base,
-        domain,
-        message,
-    ])
+fn poseidon_link_value(scalar_base: Fp, domain: Fp) -> Fp {
+    NativePoseidonHash::<Fp, NativePoseidonSpec, NativePoseidonLen<2>, 3, 2>::init()
+        .hash([scalar_base, domain])
 }

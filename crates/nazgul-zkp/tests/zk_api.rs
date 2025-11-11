@@ -153,7 +153,7 @@ fn build_test_circuit(
     message_digest.copy_from_slice(&digest);
 
     let domain = DomainTag::new(*b"domain-for-tests");
-    let link_tag = nazgul_zkp::zk::api::derive_link_tag(&sk, Some(domain), &message_digest);
+    let link_tag = nazgul_zkp::zk::api::derive_link_tag(&sk, Some(domain));
     let membership_path = proof.to_field_path_of_depth(MERKLE_DEPTH);
     let signer_point = members[index].to_affine().expect("valid pk");
     let signer_scalar = sk.to_scalar().expect("valid scalar");
