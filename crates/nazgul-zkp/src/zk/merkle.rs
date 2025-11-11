@@ -149,3 +149,24 @@ fn bytes_to_field(bytes: &[u8]) -> Fp {
 fn fp_to_bytes(value: Fp) -> [u8; 32] {
     value.to_repr()
 }
+
+#[cfg(feature = "halo2")]
+pub(crate) fn partial_root(member: &PublicKey, proof: &RingProof, layers: usize) -> Fp {
+    let mut hash = hash_leaf(member);
+    let mut idx = proof.leaf_index();
+    for (_level, sibling) in proof
+        .siblings()
+        .iter()
+        .enumerate()
+        .take(layers.min(MERKLE_DEPTH))
+    {
+        let sibling_fp = bytes_to_field(sibling);
+        if idx & 1 == 0 {
+            hash = hash_internal(hash, sibling_fp);
+        } else {
+            hash = hash_internal(sibling_fp, hash);
+        }
+        idx >>= 1;
+    }
+    hash
+}
