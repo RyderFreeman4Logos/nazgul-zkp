@@ -287,6 +287,15 @@ impl ZkRingSignature {
 
         Ok(Self { proof, ring_root: root, message_digest, link_tag, link_domain, signer_public_key, membership_proof })
     }
+
+    /// Encode as Base58 for text transports.
+    pub fn to_base58(&self) -> String { bs58::encode(self.to_bytes()).into_string() }
+
+    /// Decode from Base58 produced by `to_base58`.
+    pub fn from_base58(input: &str) -> Result<Self, ZkRingError> {
+        let bytes = bs58::decode(input).into_vec().map_err(|_| ZkRingError::Encoding("invalid base58"))?;
+        Self::from_bytes(&bytes)
+    }
 }
 
 /// Merkle authentication path for a ring member.

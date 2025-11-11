@@ -184,6 +184,22 @@ fn signature_serde_roundtrip() {
 }
 
 #[test]
+fn signature_base58_roundtrip() {
+    let sig = ZkRingSignature {
+        proof: vec![0xAA, 0xBB, 0xCC],
+        ring_root: nazgul_zkp::zk::types::RingCommitment::from_bytes([1u8;32]),
+        message_digest: [2u8;32],
+        link_tag: None,
+        link_domain: None,
+        signer_public_key: None,
+        membership_proof: None,
+    };
+    let b58 = sig.to_base58();
+    let dec = ZkRingSignature::from_base58(&b58).expect("decode");
+    assert_eq!(sig, dec);
+}
+
+#[test]
 fn non_hardened_derivation_is_deterministic_and_changes_key() {
     let parent = SigningKey::from_bytes([7u8;32]);
     let child1: SigningKey = Derivable::derive_child::<Sha3_512>(&parent, b"path/0");
