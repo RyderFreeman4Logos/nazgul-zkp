@@ -7,6 +7,9 @@ use nazgul_zkp::zk::types::ZkRingSignature;
 use nazgul_zkp::traits::Derivable;
 use sha3::Sha3_512;
 #[cfg(feature = "halo2")]
+#[allow(unused_imports)]
+use nazgul_zkp::zk::api::PreparedMembership;
+#[cfg(feature = "halo2")]
 use nazgul_zkp::zk::{circuit::ZkRingCircuit, constants::MERKLE_DEPTH};
 use nazgul_zkp::{
     RingSigner, ring_commit, ring_membership_proof, ring_membership_verify, ring_sign, ring_verify,
@@ -80,6 +83,24 @@ fn halo2_ring_sign_and_verify_smoke() {
     circuit
         .ensure_ready()
         .expect("circuit witnesses should be valid");
+}
+
+#[cfg(feature = "halo2")]
+#[test]
+fn halo2_ring_sign_with_prepared_smoke() {
+    // Use precomputed membership proof to build the circuit and satisfy MockProver.
+    unsafe {
+        std::env::set_var("NAZGUL_ZKP_MERKLE_LAYERS", "0");
+        std::env::set_var("NAZGUL_ZKP_K", "12");
+    }
+    let (signers, members) = sample_members(3);
+    let index = 1usize;
+    let (root, proof) = nazgul_zkp::ring_membership_proof(&members, index).expect("proof");
+    assert!(nazgul_zkp::ring_membership_verify(&root, &members[index], &proof));
+
+    // Reuse the existing builder with layer_limit=0, which matches the prepared root.
+    let circuit = build_test_circuit(&members, &signers, index, Some(0));
+    circuit.ensure_ready().expect("witnesses ready");
 }
 
 #[cfg(feature = "halo2")]

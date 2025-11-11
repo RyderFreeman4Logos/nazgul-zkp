@@ -71,6 +71,14 @@ impl<'a> RingSigner<'a> {
     }
 }
 
+/// Precomputed membership bundle that allows callers to sign without passing the
+/// entire ring again. Useful when membership proofs are cached.
+#[derive(Clone, Debug)]
+pub struct PreparedMembership {
+    pub ring_root: RingCommitment,
+    pub proof: RingProof,
+}
+
 /// Creates a zero-knowledge ring signature. Verification cost is constant in
 /// ring size (O(1)).
 ///
@@ -167,6 +175,92 @@ pub fn ring_sign(ctx: RingSigner<'_>) -> Result<ZkRingSignature, ZkRingError> {
 
 #[cfg(not(feature = "halo2"))]
 pub fn ring_sign(_: RingSigner<'_>) -> Result<ZkRingSignature, ZkRingError> {
+    Err(ZkRingError::FeatureDisabled)
+}
+
+#[cfg(feature = "halo2")]
+pub fn ring_sign_with_prepared(
+    ctx: RingSigner<'_>,
+    prepared: &PreparedMembership,
+) -> Result<ZkRingSignature, ZkRingError> {
+    // Ensure caller-supplied member_index exists and matches pk/scalar relation.
+    let index = ctx
+        .member_index
+        .ok_or(ZkRingError::InvalidInput("member_index is required"))?;
+
+    // The precomputed membership proof must match the provided ring member.
+    if !ring_membership_verify(&prepared.ring_root, &ctx.members[index], &prepared.proof) {
+        return Err(ZkRingError::InvalidInput(
+            "prepared membership proof does not match ring_root/member",
+        ));
+    }
+
+    // Reuse the same code path by replacing the membership computation.
+    let (signer_scalar, signer_scalar_base, signer_point, derived_pk) = {
+        let signer_scalar = ctx
+            .signing_key
+            .to_scalar()
+            .ok_or(ZkRingError::InvalidInput(
+                "signing key is not a Pallas scalar",
+            ))?;
+        let signer_scalar_base = scalar_to_base_field(signer_scalar);
+        let signer_point = ctx.members[index]
+            .to_affine()
+            .ok_or(ZkRingError::InvalidInput(
+                "ring member is not a valid Pallas key",
+            ))?;
+        let derived_point = (pallas::Point::generator() * signer_scalar).to_affine();
+        let derived_pk = PublicKey::from_affine(derived_point);
+        (signer_scalar, signer_scalar_base, signer_point, derived_pk)
+    };
+    if derived_pk != ctx.members[index] {
+        return Err(ZkRingError::InvalidInput(
+            "signing key does not match the selected ring member",
+        ));
+    }
+
+    let mut hasher = Sha3_256::new();
+    hasher.update(ctx.message);
+    let digest = hasher.finalize();
+    let mut message_digest = [0u8; 32];
+    message_digest.copy_from_slice(&digest);
+    let message_field = field_from_hash_bytes(&message_digest);
+
+    let link_tag = derive_link_tag(&ctx.signing_key, ctx.domain);
+    let link_value = link_tag.to_field();
+    let link_domain = ctx.domain.map(|d| d.to_field()).unwrap_or_else(Fp::zero);
+
+    let membership_path = prepared.proof.to_field_path_of_depth(MERKLE_DEPTH);
+    let layer_limit = merkle_layer_limit();
+    let circuit_root = circuit_ring_root(&ctx.members[index], &prepared.proof, &prepared.ring_root, layer_limit);
+
+    let circuit = ZkRingCircuit::new(message_digest, *circuit_root.as_bytes())
+        .with_link_tag_field(link_value)
+        .with_signer_point(ctx.members[index], signer_point)
+        .with_signer_scalar(signer_scalar)
+        .with_signer_scalar_base(signer_scalar_base)
+        .with_link_domain(link_domain)
+        .with_message_field(message_field)
+        .with_membership_path(membership_path)
+        .with_merkle_layers(layer_limit);
+
+    let halo2_proof =
+        halo2::prove_witness(&circuit).map_err(|err| ZkRingError::Halo2(err.to_string()))?;
+
+    Ok(ZkRingSignature {
+        proof: halo2_proof.bytes,
+        ring_root: prepared.ring_root,
+        message_digest,
+        link_tag: Some(link_tag),
+        link_domain: ctx.domain,
+        signer_public_key: Some(ctx.members[index]),
+        membership_proof: Some(prepared.proof.clone()),
+        merkle_layers: layer_limit.map(|v| v as u8),
+    })
+}
+
+#[cfg(not(feature = "halo2"))]
+pub fn ring_sign_with_prepared(_: RingSigner<'_>, _: &PreparedMembership) -> Result<ZkRingSignature, ZkRingError> {
     Err(ZkRingError::FeatureDisabled)
 }
 
