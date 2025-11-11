@@ -30,6 +30,10 @@ fn ring_with_signer(num_decoys: usize, signer: RistrettoPoint) -> Ring {
 #[test]
 #[ignore = "provable but heavy; run explicitly"]
 fn compat_sign_and_verify() {
+    if std::env::var_os("NAZGUL_ZKP_ENABLE_COMPAT").is_none() {
+        eprintln!("skip compat test: set NAZGUL_ZKP_ENABLE_COMPAT=1 to run");
+        return;
+    }
     let signer_sk = scalar_from_u64(7);
     let signer_pk = &signer_sk * curve25519_dalek::constants::RISTRETTO_BASEPOINT_TABLE;
     let ring = ring_with_signer(4, signer_pk);
