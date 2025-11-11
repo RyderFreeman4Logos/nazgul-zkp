@@ -52,7 +52,7 @@ fn mock_heavy(filter: Option<&str>) -> ExitCode {
         "--",
         "--ignored",
     ])
-    .env("NAZGUL_ZKP_RUN_PROOF", "1")
+    .env("NAZGUL_ZKP_RUN_PROOF_MOCK", "1")
     .env("NAZGUL_ZKP_K", "12");
     if let Some(f) = filter {
         cmd.arg(f);
@@ -73,7 +73,8 @@ fn proof_heavy(filter: Option<&str>) -> ExitCode {
     ])
     .env("NAZGUL_ZKP_RUN_PROOF", "1")
     .env("NAZGUL_ZKP_K", "12")
-    .env("NAZGUL_ZKP_MERKLE_LAYERS", "0");
+    .env("NAZGUL_ZKP_MERKLE_LAYERS", "0")
+        .env("NAZGUL_ZKP_RUN_PROOF_E2E", "1");
     if let Some(f) = filter {
         cmd.arg(f);
     }

@@ -49,9 +49,8 @@ fn placeholder_sign_flow_is_callable() {
 
 #[cfg(feature = "halo2")]
 #[test]
-#[ignore = "full Halo2 proof takes several minutes; run explicitly when needed"]
 fn halo2_ring_sign_and_verify() {
-    if std::env::var_os("NAZGUL_ZKP_RUN_PROOF").is_none() {
+    if std::env::var_os("NAZGUL_ZKP_RUN_PROOF_E2E").is_none() {
         eprintln!("NAZGUL_ZKP_RUN_PROOF not set; skipping heavy proof test");
         return;
     }
@@ -126,10 +125,9 @@ fn halo2_ring_sign_with_prepared_smoke() {
 
 #[cfg(feature = "halo2")]
 #[test]
-#[ignore = "slow"]
 fn merkle_sibling_tamper_detected_by_circuit() {
-    if std::env::var_os("NAZGUL_ZKP_RUN_PROOF").is_none() {
-        eprintln!("skip heavy MockProver test: set NAZGUL_ZKP_RUN_PROOF=1 to run");
+    if std::env::var_os("NAZGUL_ZKP_RUN_PROOF_MOCK").is_none() {
+        eprintln!("skip heavy MockProver test: set NAZGUL_ZKP_RUN_PROOF_MOCK=1 to run");
         return;
     }
     unsafe {
@@ -148,10 +146,9 @@ fn merkle_sibling_tamper_detected_by_circuit() {
 
 #[cfg(feature = "halo2")]
 #[test]
-#[ignore = "slow"]
 fn merkle_direction_bit_flip_detected() {
-    if std::env::var_os("NAZGUL_ZKP_RUN_PROOF").is_none() {
-        eprintln!("skip heavy MockProver test: set NAZGUL_ZKP_RUN_PROOF=1 to run");
+    if std::env::var_os("NAZGUL_ZKP_RUN_PROOF_MOCK").is_none() {
+        eprintln!("skip heavy MockProver test: set NAZGUL_ZKP_RUN_PROOF_MOCK=1 to run");
         return;
     }
     unsafe {
@@ -169,10 +166,9 @@ fn merkle_direction_bit_flip_detected() {
 
 #[cfg(feature = "halo2")]
 #[test]
-#[ignore = "slow"]
 fn wrong_scalar_breaks_pk_relation() {
-    if std::env::var_os("NAZGUL_ZKP_RUN_PROOF").is_none() {
-        eprintln!("skip heavy MockProver test: set NAZGUL_ZKP_RUN_PROOF=1 to run");
+    if std::env::var_os("NAZGUL_ZKP_RUN_PROOF_MOCK").is_none() {
+        eprintln!("skip heavy MockProver test: set NAZGUL_ZKP_RUN_PROOF_MOCK=1 to run");
         return;
     }
     unsafe {
@@ -191,10 +187,9 @@ fn wrong_scalar_breaks_pk_relation() {
 
 #[cfg(feature = "halo2")]
 #[test]
-#[ignore = "slow in CI"]
 fn halo2_merkle_two_layers_mock() {
-    if std::env::var_os("NAZGUL_ZKP_RUN_PROOF").is_none() {
-        eprintln!("skip heavy MockProver test: set NAZGUL_ZKP_RUN_PROOF=1 to run");
+    if std::env::var_os("NAZGUL_ZKP_RUN_PROOF_MOCK").is_none() {
+        eprintln!("skip heavy MockProver test: set NAZGUL_ZKP_RUN_PROOF_MOCK=1 to run");
         return;
     }
     // Build a circuit that enforces exactly two Merkle layers and check with MockProver.
