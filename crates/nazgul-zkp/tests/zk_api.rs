@@ -128,6 +128,32 @@ fn signature_serde_roundtrip() {
 }
 
 #[cfg(feature = "halo2")]
+#[test]
+fn link_tag_links_across_messages_same_domain() {
+    let (signers, _members) = sample_members(3);
+    let sk = signers[1];
+    let domain = DomainTag::new(*b"domain-for-tests");
+
+    let tag = nazgul_zkp::zk::api::derive_link_tag(&sk, Some(domain));
+    let sig1 = ZkRingSignature {
+        proof: vec![],
+        ring_root: nazgul_zkp::zk::types::RingCommitment::zero(),
+        message_digest: [0u8;32],
+        link_tag: Some(tag),
+        link_domain: Some(domain),
+        signer_public_key: None,
+        membership_proof: None,
+    };
+    let sig2 = sig1.clone();
+    assert!(nazgul_zkp::zk::api::ring_link(&sig1, &sig2));
+
+    // Different domain should not link
+    let other_domain = DomainTag::new(*b"alt-domain-00000");
+    let sig3 = ZkRingSignature { link_domain: Some(other_domain), ..sig1.clone() };
+    assert!(!nazgul_zkp::zk::api::ring_link(&sig1, &sig3));
+}
+
+#[cfg(feature = "halo2")]
 fn build_test_circuit(
     members: &[PublicKey],
     signers: &[SigningKey],

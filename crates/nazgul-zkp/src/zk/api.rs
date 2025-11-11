@@ -239,6 +239,14 @@ pub fn derive_link_tag(sk: &SigningKey, domain: Option<DomainTag>) -> LinkTag {
     LinkTag::from_key_material(sk, domain)
 }
 
+/// Returns true if two ZK signatures link under the same domain.
+pub fn ring_link(a: &ZkRingSignature, b: &ZkRingSignature) -> bool {
+    match (a.link_tag, b.link_tag, a.link_domain, b.link_domain) {
+        (Some(ta), Some(tb), Some(da), Some(db)) if da == db => ta.as_bytes() == tb.as_bytes(),
+        _ => false,
+    }
+}
+
 /// Derives the link tag/nullifier for the given signing key and domain.
 #[cfg(not(feature = "halo2"))]
 pub fn derive_link_tag(sk: &SigningKey, domain: Option<DomainTag>) -> LinkTag {
