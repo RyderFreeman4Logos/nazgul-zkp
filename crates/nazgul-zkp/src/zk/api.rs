@@ -76,7 +76,8 @@ impl<'a> RingSigner<'a> {
     /// the provided root through). If not set, falls back to the environment
     /// variable `NAZGUL_ZKP_MERKLE_LAYERS` or the full depth.
     pub fn with_merkle_layers(mut self, layers: usize) -> Self {
-        self.merkle_layers = Some(layers);
+        // Clamp to supported depth to avoid accidental oversized settings.
+        self.merkle_layers = Some(layers.min(crate::zk::constants::MERKLE_DEPTH));
         self
     }
 }
