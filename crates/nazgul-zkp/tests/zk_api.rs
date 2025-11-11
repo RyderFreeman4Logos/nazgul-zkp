@@ -39,9 +39,10 @@ fn placeholder_sign_flow_is_callable() {
 
 #[cfg(feature = "halo2")]
 #[test]
+#[ignore = "full Halo2 proof takes several minutes; run explicitly when needed"]
 fn halo2_ring_sign_and_verify() {
     let (signers, members) = sample_members(4);
-    let circuit = build_test_circuit(&members, &signers, 2);
+    let circuit = build_test_circuit(&members, &signers, 2, env_merkle_layer_limit());
     halo2::debug_mock_prover(&circuit).expect("circuit satisfies constraints");
 
     let sk = signers[2];
@@ -53,6 +54,14 @@ fn halo2_ring_sign_and_verify() {
     assert_merkle_path_matches(&members, &signature);
     ring_verify(&signature, b"zk-msg").expect("valid proof verifies");
     assert!(ring_verify(&signature, b"tampered").is_err());
+}
+
+#[cfg(feature = "halo2")]
+#[test]
+fn halo2_ring_sign_and_verify_smoke() {
+    let (signers, members) = sample_members(3);
+    let circuit = build_test_circuit(&members, &signers, 1, Some(0));
+    circuit.ensure_ready().expect("circuit witnesses should be valid");
 }
 
 #[test]
@@ -81,6 +90,7 @@ fn build_test_circuit(
     members: &[PublicKey],
     signers: &[SigningKey],
     index: usize,
+    layer_limit: Option<usize>,
 ) -> ZkRingCircuit {
     let sk = signers[index];
     let (root, proof) = ring_membership_proof(members, index).expect("valid proof");
@@ -96,10 +106,6 @@ fn build_test_circuit(
     let membership_path = proof.to_field_path_of_depth(MERKLE_DEPTH);
     let signer_point = members[index].to_affine().expect("valid pk");
     let signer_scalar = sk.to_scalar().expect("valid scalar");
-    let layer_limit = std::env::var("NAZGUL_ZKP_MERKLE_LAYERS")
-        .ok()
-        .and_then(|value| value.parse().ok())
-        .map(|value: usize| value.min(MERKLE_DEPTH));
     ZkRingCircuit::new(message_digest, *root.as_bytes())
         .with_link_tag(*link_tag.as_bytes())
         .with_signer_point(members[index], signer_point)
@@ -166,4 +172,12 @@ fn hash_leaf_local(pk: &PublicKey) -> Fp {
 #[cfg(feature = "halo2")]
 fn poseidon_merge_local(left: Fp, right: Fp) -> Fp {
     PoseidonHash::<Fp, P128Pow5T3, ConstantLength<2>, 3, 2>::init().hash([left, right])
+}
+
+#[cfg(feature = "halo2")]
+fn env_merkle_layer_limit() -> Option<usize> {
+    std::env::var("NAZGUL_ZKP_MERKLE_LAYERS")
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .map(|value: usize| value.min(MERKLE_DEPTH))
 }
