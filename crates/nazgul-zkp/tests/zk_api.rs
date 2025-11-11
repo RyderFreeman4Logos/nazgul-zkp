@@ -3,6 +3,7 @@ use halo2_poseidon::{ConstantLength, Hash as PoseidonHash, P128Pow5T3};
 #[cfg(feature = "halo2")]
 use nazgul_zkp::halo2;
 use nazgul_zkp::zk::types::{DomainTag, PublicKey, RingProof, SigningKey};
+use nazgul_zkp::zk::types::ZkRingSignature;
 #[cfg(feature = "halo2")]
 use nazgul_zkp::zk::{circuit::ZkRingCircuit, constants::MERKLE_DEPTH};
 use nazgul_zkp::{
@@ -98,6 +99,22 @@ fn merkle_proof_roundtrip() {
     assert!(!ring_membership_verify(&root, &members[2], &bad));
 
     assert!(ring_membership_proof(&members, members.len()).is_err());
+}
+
+#[test]
+fn signature_serde_roundtrip() {
+    let sig = ZkRingSignature {
+        proof: vec![1,2,3,4,5],
+        ring_root: nazgul_zkp::zk::types::RingCommitment::from_bytes([42u8;32]),
+        message_digest: [7u8;32],
+        link_tag: Some(nazgul_zkp::zk::types::LinkTag::new([9u8;32])),
+        link_domain: Some(DomainTag::new(*b"domain-for-tests")),
+        signer_public_key: Some(PublicKey::from_bytes([11u8;32])),
+        membership_proof: Some(RingProof::new(3, vec![[5u8;32]; 2])),
+    };
+    let enc = sig.to_bytes();
+    let dec = ZkRingSignature::from_bytes(&enc).expect("decode");
+    assert_eq!(sig, dec);
 }
 
 #[cfg(feature = "halo2")]
