@@ -20,7 +20,7 @@ use halo2_gadgets::{
 };
 #[cfg(feature = "halo2")]
 use halo2_proofs::{
-    circuit::{Layouter, SimpleFloorPlanner, Value},
+    circuit::{AssignedCell, Layouter, SimpleFloorPlanner, Value},
     pasta::Fp,
     plonk::{
         Advice, Circuit, Column, ConstraintSystem, Constraints, Error, Expression, Instance,
@@ -67,6 +67,8 @@ pub struct ZkRingCircuit {
     pub merkle_layers: Option<usize>,
     pub signer_point: Option<pallas::Affine>,
     pub signer_scalar: Option<pallas::Scalar>,
+    pub signer_scalar_base: Option<Fp>,
+    pub link_domain: Option<Fp>,
 }
 
 #[cfg(feature = "halo2")]
@@ -82,6 +84,8 @@ impl Default for ZkRingCircuit {
             merkle_layers: None,
             signer_point: None,
             signer_scalar: None,
+            signer_scalar_base: None,
+            link_domain: None,
         }
     }
 }
@@ -99,6 +103,8 @@ impl ZkRingCircuit {
             .with_link_tag(zero)
             .with_signer_point(PublicKey::from_affine(default_point), default_point)
             .with_signer_scalar(pallas::Scalar::ONE)
+            .with_signer_scalar_base(Fp::ZERO)
+            .with_link_domain(Fp::ZERO)
             .with_membership_path(vec![(Fp::ZERO, false); MERKLE_DEPTH])
             .with_merkle_layers(layers)
     }
@@ -114,11 +120,18 @@ impl ZkRingCircuit {
             merkle_layers: None,
             signer_point: None,
             signer_scalar: None,
+            signer_scalar_base: None,
+            link_domain: None,
         }
     }
 
     pub fn with_link_tag(mut self, tag: [u8; 32]) -> Self {
         self.link_tag = Some(field_from_hash_bytes(&tag));
+        self
+    }
+
+    pub fn with_link_tag_field(mut self, value: Fp) -> Self {
+        self.link_tag = Some(value);
         self
     }
 
@@ -147,6 +160,16 @@ impl ZkRingCircuit {
         self
     }
 
+    pub fn with_signer_scalar_base(mut self, scalar_base: Fp) -> Self {
+        self.signer_scalar_base = Some(scalar_base);
+        self
+    }
+
+    pub fn with_link_domain(mut self, domain: Fp) -> Self {
+        self.link_domain = Some(domain);
+        self
+    }
+
     pub fn with_merkle_layers(mut self, layers: Option<usize>) -> Self {
         self.merkle_layers = layers;
         self
@@ -167,6 +190,12 @@ impl ZkRingCircuit {
         }
         if self.signer_scalar.is_none() {
             return Err("signer_scalar");
+        }
+        if self.signer_scalar_base.is_none() {
+            return Err("signer_scalar_base");
+        }
+        if self.link_domain.is_none() {
+            return Err("link_domain");
         }
         Ok(())
     }
@@ -190,6 +219,8 @@ pub struct RingConfig {
     swap_right: Column<Advice>,
     direction: Column<Advice>,
     swap_selector: Selector,
+    link_scalar: Column<Advice>,
+    link_domain: Column<Advice>,
     ecc: RingEccConfig,
     instances: [Column<Instance>; 3],
 }
@@ -228,6 +259,8 @@ impl Circuit<Fp> for ZkRingCircuit {
         let message = meta.advice_column();
         let link_tag = meta.advice_column();
         let leaf = meta.advice_column();
+        let link_scalar = meta.advice_column();
+        let link_domain = meta.advice_column();
         let ecc_advices = [
             meta.advice_column(),
             meta.advice_column(),
@@ -263,6 +296,8 @@ impl Circuit<Fp> for ZkRingCircuit {
         meta.enable_equality(message);
         meta.enable_equality(link_tag);
         meta.enable_equality(leaf);
+        meta.enable_equality(link_scalar);
+        meta.enable_equality(link_domain);
         meta.enable_equality(path_current);
         meta.enable_equality(path_sibling);
         meta.enable_equality(swap_left);
@@ -309,6 +344,8 @@ impl Circuit<Fp> for ZkRingCircuit {
             swap_right,
             direction,
             swap_selector,
+            link_scalar,
+            link_domain,
             ecc,
             instances,
         }
@@ -459,6 +496,7 @@ impl Circuit<Fp> for ZkRingCircuit {
         if matches!(mode, CircuitMode::Full) {
             self.enforce_public_key_relation(&config, &mut layouter)?;
         }
+        self.enforce_link_tag_relation(&config, &mut layouter, &link_cell)?;
 
         layouter.constrain_instance(current.cell(), config.instances[1], 0)?;
 
@@ -493,6 +531,54 @@ impl ZkRingCircuit {
         )?;
         let (derived_point, _) = fixed_base.mul(layouter.namespace(|| "ecc_mul"), scalar_fixed)?;
         signer_point.constrain_equal(layouter.namespace(|| "ecc_pk_constraint"), &derived_point)
+    }
+
+    fn enforce_link_tag_relation(
+        &self,
+        config: &RingConfig,
+        layouter: &mut impl Layouter<Fp>,
+        link_cell: &AssignedCell<Fp, Fp>,
+    ) -> Result<(), Error> {
+        let scalar_base = Value::known(self.signer_scalar_base.expect("checked in ensure_ready"));
+        let domain_value = Value::known(self.link_domain.expect("checked in ensure_ready"));
+
+        let (scalar_cell, domain_cell) = layouter.assign_region(
+            || "link_prf_inputs",
+            |mut region| {
+                let scalar = region.assign_advice(
+                    || "scalar_base",
+                    config.link_scalar,
+                    0,
+                    || scalar_base,
+                )?;
+                let domain = region.assign_advice(
+                    || "link_domain",
+                    config.link_domain,
+                    0,
+                    || domain_value,
+                )?;
+                Ok((scalar, domain))
+            },
+        )?;
+
+        let chip =
+            Pow5Chip::<Fp, POSEIDON_WIDTH, POSEIDON_RATE>::construct(config.poseidon.clone());
+        let hasher = Hash::<
+            Fp,
+            Pow5Chip<Fp, POSEIDON_WIDTH, POSEIDON_RATE>,
+            PoseidonSpec,
+            ConstantLength<2>,
+            POSEIDON_WIDTH,
+            POSEIDON_RATE,
+        >::init(chip, layouter.namespace(|| "link_poseidon_init"))?;
+        let derived = hasher.hash(
+            layouter.namespace(|| "link_poseidon_hash"),
+            [scalar_cell, domain_cell],
+        )?;
+        layouter.assign_region(
+            || "link_tag equality",
+            |mut region| region.constrain_equal(derived.cell(), link_cell.cell()),
+        )
     }
 }
 

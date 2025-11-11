@@ -8,9 +8,15 @@ use crate::zk::types::{
     DomainTag, LinkTag, PublicKey, RingCommitment, RingProof, SigningKey, ZkRingSignature,
 };
 #[cfg(feature = "halo2")]
-use crate::zk::types::{field_from_canonical_bytes, field_from_hash_bytes};
+use crate::zk::types::{field_from_canonical_bytes, field_from_hash_bytes, scalar_to_base_field};
+#[cfg(feature = "halo2")]
+use halo2_poseidon::{
+    ConstantLength as NativePoseidonLen, Hash as NativePoseidonHash,
+    P128Pow5T3 as NativePoseidonSpec,
+};
 #[cfg(feature = "halo2")]
 use pasta_curves::{
+    Fp,
     group::{Curve, Group, ff::PrimeField},
     pallas,
 };
@@ -78,6 +84,7 @@ pub fn ring_sign(ctx: RingSigner<'_>) -> Result<ZkRingSignature, ZkRingError> {
         .ok_or(ZkRingError::InvalidInput(
             "signing key is not a Pallas scalar",
         ))?;
+    let signer_scalar_base = scalar_to_base_field(signer_scalar);
     let signer_point = ctx.members[index]
         .to_affine()
         .ok_or(ZkRingError::InvalidInput(
@@ -106,7 +113,9 @@ pub fn ring_sign(ctx: RingSigner<'_>) -> Result<ZkRingSignature, ZkRingError> {
     let mut message_digest = [0u8; 32];
     message_digest.copy_from_slice(&digest);
 
-    let link_tag = derive_link_tag(&ctx.signing_key, ctx.domain);
+    let link_domain = ctx.domain.map(|d| d.to_field()).unwrap_or_else(Fp::zero);
+    let link_value = poseidon_link_value(signer_scalar_base, link_domain);
+    let link_tag = LinkTag::from_field(link_value);
 
     let membership_path = membership_proof.to_field_path_of_depth(MERKLE_DEPTH);
     #[cfg(feature = "halo2")]
@@ -123,9 +132,11 @@ pub fn ring_sign(ctx: RingSigner<'_>) -> Result<ZkRingSignature, ZkRingError> {
         }
     }
     let circuit = ZkRingCircuit::new(message_digest, *circuit_root.as_bytes())
-        .with_link_tag(*link_tag.as_bytes())
+        .with_link_tag_field(link_value)
         .with_signer_point(ctx.members[index], signer_point)
         .with_signer_scalar(signer_scalar)
+        .with_signer_scalar_base(signer_scalar_base)
+        .with_link_domain(link_domain)
         .with_membership_path(membership_path)
         .with_merkle_layers(layer_limit);
 
@@ -181,7 +192,7 @@ pub fn ring_verify(sig: &ZkRingSignature, message: &[u8]) -> Result<(), ZkRingEr
 
     let message_fp = field_from_hash_bytes(&sig.message_digest);
     let root_fp = field_from_canonical_bytes(circuit_root.as_bytes());
-    let tag_fp = field_from_hash_bytes(link_tag.as_bytes());
+    let tag_fp = field_from_canonical_bytes(link_tag.as_bytes());
 
     halo2::verify_public_inputs(
         message_fp,
@@ -215,10 +226,18 @@ pub fn ring_membership_verify(
 }
 
 /// Derives the link tag/nullifier for the given signing key and domain.
-///
-/// The current implementation is a placeholder that simply hashes the key
-/// material.  It allows us to prototype the public API before the Halo2 PRF/
-/// VRF gadget is wired up.
+#[cfg(feature = "halo2")]
+pub fn derive_link_tag(sk: &SigningKey, domain: Option<DomainTag>) -> LinkTag {
+    if let Some(scalar) = sk.to_scalar() {
+        let scalar_base = scalar_to_base_field(scalar);
+        let domain_field = domain.map(|d| d.to_field()).unwrap_or_else(Fp::zero);
+        return LinkTag::from_field(poseidon_link_value(scalar_base, domain_field));
+    }
+    LinkTag::from_key_material(sk, domain)
+}
+
+/// Derives the link tag/nullifier for the given signing key and domain.
+#[cfg(not(feature = "halo2"))]
 pub fn derive_link_tag(sk: &SigningKey, domain: Option<DomainTag>) -> LinkTag {
     LinkTag::from_key_material(sk, domain)
 }
@@ -237,4 +256,10 @@ fn circuit_ring_root(
         return RingCommitment::from_bytes(fp.to_repr());
     }
     *actual
+}
+
+#[cfg(feature = "halo2")]
+fn poseidon_link_value(scalar_base: Fp, domain: Fp) -> Fp {
+    NativePoseidonHash::<Fp, NativePoseidonSpec, NativePoseidonLen<2>, 3, 2>::init()
+        .hash([scalar_base, domain])
 }

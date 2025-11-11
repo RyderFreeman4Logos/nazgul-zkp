@@ -15,6 +15,10 @@ use pasta_curves::{
     pallas,
 };
 #[cfg(feature = "halo2")]
+use rand_chacha::ChaCha20Rng;
+#[cfg(feature = "halo2")]
+use rand_core::SeedableRng;
+#[cfg(feature = "halo2")]
 use sha3::{Digest, Sha3_256};
 
 #[test]
@@ -61,7 +65,9 @@ fn halo2_ring_sign_and_verify() {
 fn halo2_ring_sign_and_verify_smoke() {
     let (signers, members) = sample_members(3);
     let circuit = build_test_circuit(&members, &signers, 1, Some(0));
-    circuit.ensure_ready().expect("circuit witnesses should be valid");
+    circuit
+        .ensure_ready()
+        .expect("circuit witnesses should be valid");
 }
 
 #[test]
@@ -101,15 +107,20 @@ fn build_test_circuit(
     let mut message_digest = [0u8; 32];
     message_digest.copy_from_slice(&digest);
 
-    let link_tag =
-        nazgul_zkp::zk::api::derive_link_tag(&sk, Some(DomainTag::new(*b"domain-for-tests")));
+    let domain = DomainTag::new(*b"domain-for-tests");
+    let link_tag = nazgul_zkp::zk::api::derive_link_tag(&sk, Some(domain));
     let membership_path = proof.to_field_path_of_depth(MERKLE_DEPTH);
     let signer_point = members[index].to_affine().expect("valid pk");
     let signer_scalar = sk.to_scalar().expect("valid scalar");
+    let signer_scalar_base = scalar_to_base_field_local(signer_scalar);
+    let domain_field = domain.to_field();
+    let link_value = link_tag.to_field();
     ZkRingCircuit::new(message_digest, *root.as_bytes())
-        .with_link_tag(*link_tag.as_bytes())
+        .with_link_tag_field(link_value)
         .with_signer_point(members[index], signer_point)
         .with_signer_scalar(signer_scalar)
+        .with_signer_scalar_base(signer_scalar_base)
+        .with_link_domain(domain_field)
         .with_membership_path(membership_path)
         .with_merkle_layers(layer_limit)
 }
@@ -172,6 +183,14 @@ fn hash_leaf_local(pk: &PublicKey) -> Fp {
 #[cfg(feature = "halo2")]
 fn poseidon_merge_local(left: Fp, right: Fp) -> Fp {
     PoseidonHash::<Fp, P128Pow5T3, ConstantLength<2>, 3, 2>::init().hash([left, right])
+}
+
+#[cfg(feature = "halo2")]
+fn scalar_to_base_field_local(scalar: pallas::Scalar) -> Fp {
+    let mut seed = [0u8; 32];
+    seed.copy_from_slice(scalar.to_repr().as_ref());
+    let mut rng = ChaCha20Rng::from_seed(seed);
+    Fp::random(&mut rng)
 }
 
 #[cfg(feature = "halo2")]

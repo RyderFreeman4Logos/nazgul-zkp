@@ -84,6 +84,13 @@ impl DomainTag {
     pub fn as_bytes(&self) -> &[u8; 16] {
         &self.0
     }
+
+    #[cfg(feature = "halo2")]
+    pub fn to_field(&self) -> Fp {
+        let mut bytes = [0u8; 32];
+        bytes[..16].copy_from_slice(&self.0);
+        field_from_canonical_bytes(&bytes)
+    }
 }
 
 /// Commitment to the ring membership set (e.g., a Merkle root).
@@ -115,6 +122,16 @@ impl LinkTag {
 
     pub fn as_bytes(&self) -> &[u8; 32] {
         &self.0
+    }
+
+    #[cfg(feature = "halo2")]
+    pub fn from_field(value: Fp) -> Self {
+        Self(value.to_repr())
+    }
+
+    #[cfg(feature = "halo2")]
+    pub fn to_field(&self) -> Fp {
+        field_from_canonical_bytes(&self.0)
     }
 
     pub fn from_key_material(sk: &SigningKey, domain: Option<DomainTag>) -> Self {
@@ -227,4 +244,10 @@ pub(crate) fn field_from_canonical_bytes(bytes: &[u8; 32]) -> Fp {
     let mut repr = <Fp as PrimeField>::Repr::default();
     repr.copy_from_slice(bytes);
     Fp::from_repr(repr).unwrap_or_else(|| Fp::ZERO)
+}
+
+#[cfg(feature = "halo2")]
+pub(crate) fn scalar_to_base_field(scalar: pallas::Scalar) -> Fp {
+    let repr = scalar.to_repr();
+    field_from_hash_bytes(repr.as_ref().try_into().expect("scalar repr size"))
 }
