@@ -25,6 +25,7 @@ pub mod constants;
 pub mod ecc;
 pub mod merkle;
 pub mod types;
+pub mod migration;
 
 pub use api::{
     RingSigner, ring_commit, ring_membership_proof, ring_membership_verify, ring_sign, ring_verify,
