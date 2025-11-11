@@ -20,3 +20,4 @@ once_cell = "1.19.0"
 [features]
 default = []
 halo2 = ["dep:halo2_proofs", "dep:halo2_gadgets"]
+compat-experimental = []

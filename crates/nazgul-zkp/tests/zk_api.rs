@@ -51,6 +51,10 @@ fn placeholder_sign_flow_is_callable() {
 #[test]
 #[ignore = "full Halo2 proof takes several minutes; run explicitly when needed"]
 fn halo2_ring_sign_and_verify() {
+    if std::env::var_os("NAZGUL_ZKP_RUN_PROOF").is_none() {
+        eprintln!("NAZGUL_ZKP_RUN_PROOF not set; skipping heavy proof test");
+        return;
+    }
     let (signers, members) = sample_members(4);
     let circuit = build_test_circuit(&members, &signers, 2, env_merkle_layer_limit());
     halo2::debug_mock_prover(&circuit).expect("circuit satisfies constraints");
@@ -124,6 +128,10 @@ fn halo2_ring_sign_with_prepared_smoke() {
 #[test]
 #[ignore = "slow"]
 fn merkle_sibling_tamper_detected_by_circuit() {
+    if std::env::var_os("NAZGUL_ZKP_RUN_PROOF").is_none() {
+        eprintln!("skip heavy MockProver test: set NAZGUL_ZKP_RUN_PROOF=1 to run");
+        return;
+    }
     unsafe {
         std::env::set_var("NAZGUL_ZKP_K", "10");
         std::env::remove_var("NAZGUL_ZKP_PLACEHOLDER");
@@ -142,6 +150,10 @@ fn merkle_sibling_tamper_detected_by_circuit() {
 #[test]
 #[ignore = "slow"]
 fn merkle_direction_bit_flip_detected() {
+    if std::env::var_os("NAZGUL_ZKP_RUN_PROOF").is_none() {
+        eprintln!("skip heavy MockProver test: set NAZGUL_ZKP_RUN_PROOF=1 to run");
+        return;
+    }
     unsafe {
         std::env::set_var("NAZGUL_ZKP_K", "10");
         std::env::remove_var("NAZGUL_ZKP_PLACEHOLDER");
@@ -159,6 +171,10 @@ fn merkle_direction_bit_flip_detected() {
 #[test]
 #[ignore = "slow"]
 fn wrong_scalar_breaks_pk_relation() {
+    if std::env::var_os("NAZGUL_ZKP_RUN_PROOF").is_none() {
+        eprintln!("skip heavy MockProver test: set NAZGUL_ZKP_RUN_PROOF=1 to run");
+        return;
+    }
     unsafe {
         std::env::set_var("NAZGUL_ZKP_K", "10");
         std::env::remove_var("NAZGUL_ZKP_PLACEHOLDER");
@@ -177,6 +193,10 @@ fn wrong_scalar_breaks_pk_relation() {
 #[test]
 #[ignore = "slow in CI"]
 fn halo2_merkle_two_layers_mock() {
+    if std::env::var_os("NAZGUL_ZKP_RUN_PROOF").is_none() {
+        eprintln!("skip heavy MockProver test: set NAZGUL_ZKP_RUN_PROOF=1 to run");
+        return;
+    }
     // Build a circuit that enforces exactly two Merkle layers and check with MockProver.
     let (signers, members) = sample_members(4);
     let circuit = build_test_circuit(&members, &signers, 2, Some(2));

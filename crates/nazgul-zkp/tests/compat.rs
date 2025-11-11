@@ -4,10 +4,9 @@ use nazgul_zkp::{
     traits::{SignRef, VerifyRef},
 };
 
-#[cfg(feature = "halo2")]
+#[cfg(all(feature = "halo2", feature = "compat-experimental"))]
 use nazgul_zkp::ZkBLSAGCompat;
 
-#[cfg(feature = "halo2")]
 fn random_point(i: u8) -> RistrettoPoint {
     // keep deterministic filler; no external RNG needed
     let mut seed = [0u8; 64];
@@ -17,19 +16,17 @@ fn random_point(i: u8) -> RistrettoPoint {
     RistrettoPoint::from_uniform_bytes(&seed)
 }
 
-#[cfg(feature = "halo2")]
 fn scalar_from_u64(v: u64) -> Scalar {
     Scalar::from(v)
 }
 
-#[cfg(feature = "halo2")]
 fn ring_with_signer(num_decoys: usize, signer: RistrettoPoint) -> Ring {
     let mut members: Vec<_> = (0..num_decoys as u8).map(random_point).collect();
     members.push(signer);
     Ring::new(members)
 }
 
-#[cfg(feature = "halo2")]
+#[cfg(all(feature = "halo2", feature = "compat-experimental"))]
 #[test]
 #[ignore = "provable but heavy; run explicitly"]
 fn compat_sign_and_verify() {

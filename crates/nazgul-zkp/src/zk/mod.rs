@@ -27,7 +27,7 @@
 
 pub mod api;
 pub mod circuit;
-#[cfg(feature = "halo2")]
+#[cfg(all(feature = "halo2", feature = "compat-experimental"))]
 pub mod compat;
 pub mod constants;
 pub mod ecc;

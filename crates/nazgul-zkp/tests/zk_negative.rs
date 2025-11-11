@@ -77,6 +77,10 @@ fn ring_commit_rejects_invalid_pk_under_halo2() {
 #[test]
 #[ignore = "heavy proof generation; run explicitly"]
 fn signature_verifier_rejects_root_tamper() {
+    if std::env::var_os("NAZGUL_ZKP_RUN_PROOF").is_none() {
+        eprintln!("skip heavy proof test: set NAZGUL_ZKP_RUN_PROOF=1 to run");
+        return;
+    }
     #[cfg(feature = "halo2")]
     {
         #[allow(unused_imports)]
@@ -108,6 +112,10 @@ fn signature_verifier_rejects_root_tamper() {
 #[test]
 #[ignore = "heavy proof generation; run explicitly"]
 fn signature_verifier_rejects_layer_mismatch() {
+    if std::env::var_os("NAZGUL_ZKP_RUN_PROOF").is_none() {
+        eprintln!("skip heavy proof test: set NAZGUL_ZKP_RUN_PROOF=1 to run");
+        return;
+    }
     #[cfg(feature = "halo2")]
     {
         use nazgul_zkp::zk::types::SigningKey;

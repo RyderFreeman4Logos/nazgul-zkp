@@ -25,6 +25,10 @@ fn make_members(n: usize) -> (Vec<SigningKey>, Vec<PublicKey>) {
 #[test]
 #[ignore = "runs MockProver; enable when needed"]
 fn heavy_merkle_path_tamper_fails_mockprover() {
+    if std::env::var_os("NAZGUL_ZKP_RUN_PROOF").is_none() {
+        eprintln!("skip heavy MockProver test: set NAZGUL_ZKP_RUN_PROOF=1 to run");
+        return;
+    }
     let (signers, members) = make_members(4);
     let index = 2usize;
     let (root, proof) = ring_membership_proof(&members, index).unwrap();

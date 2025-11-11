@@ -19,7 +19,7 @@ pub use ring::{PrecomputedRingData, Ring};
 #[cfg(feature = "halo2")]
 pub use zk::api::PreparedMembership;
 pub use zk::api::ring_link;
-#[cfg(feature = "halo2")]
+#[cfg(all(feature = "halo2", feature = "compat-experimental"))]
 pub use zk::compat::ZkBLSAGCompat;
 pub use zk::{
     RingCommitment, RingProof, RingSigner, ZkRingSignature, ring_commit, ring_membership_proof,
