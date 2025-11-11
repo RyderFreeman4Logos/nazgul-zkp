@@ -164,6 +164,7 @@ pub fn ring_sign(ctx: RingSigner<'_>) -> Result<ZkRingSignature, ZkRingError> {
         link_domain: ctx.domain,
         signer_public_key: Some(ctx.members[index]),
         membership_proof: Some(membership_proof),
+        merkle_layers: layer_limit.map(|v| v as u8),
     })
 }
 
@@ -207,7 +208,7 @@ pub fn ring_verify(sig: &ZkRingSignature, message: &[u8]) -> Result<(), ZkRingEr
         return Err(ZkRingError::InvalidInput("invalid membership proof"));
     }
 
-    let layer_limit = merkle_layer_limit();
+    let layer_limit = sig.merkle_layers.map(|v| v as usize).or_else(merkle_layer_limit);
     let circuit_root = circuit_ring_root(signer_pk, membership, &sig.ring_root, layer_limit);
 
     let message_fp = field_from_hash_bytes(&sig.message_digest);

@@ -177,6 +177,7 @@ fn signature_serde_roundtrip() {
         link_domain: Some(DomainTag::new(*b"domain-for-tests")),
         signer_public_key: Some(PublicKey::from_bytes([11u8;32])),
         membership_proof: Some(RingProof::new(3, vec![[5u8;32]; 2])),
+        merkle_layers: Some(0),
     };
     let enc = sig.to_bytes();
     let dec = ZkRingSignature::from_bytes(&enc).expect("decode");
@@ -193,6 +194,7 @@ fn signature_base58_roundtrip() {
         link_domain: None,
         signer_public_key: None,
         membership_proof: None,
+        merkle_layers: None,
     };
     let b58 = sig.to_base58();
     let dec = ZkRingSignature::from_base58(&b58).expect("decode");
@@ -225,6 +227,7 @@ fn link_tag_links_across_messages_same_domain() {
         link_domain: Some(domain),
         signer_public_key: None,
         membership_proof: None,
+        merkle_layers: Some(0),
     };
     let sig2 = sig1.clone();
     assert!(nazgul_zkp::zk::api::ring_link(&sig1, &sig2));

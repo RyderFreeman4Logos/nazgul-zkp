@@ -187,6 +187,7 @@ pub struct ZkRingSignature {
     pub link_domain: Option<DomainTag>,
     pub signer_public_key: Option<PublicKey>,
     pub membership_proof: Option<RingProof>,
+    pub merkle_layers: Option<u8>,
 }
 
 impl ZkRingSignature {
@@ -199,6 +200,7 @@ impl ZkRingSignature {
             link_domain: None,
             signer_public_key: None,
             membership_proof: None,
+            merkle_layers: None,
         }
     }
 }
@@ -245,6 +247,11 @@ impl ZkRingSignature {
             Some(proof) => { out.push(1); proof.encode_into(&mut out); },
             None => out.push(0),
         }
+        // merkle_layers as Option<u8>
+        match self.merkle_layers {
+            Some(v) => { out.push(1); out.push(v); },
+            None => out.push(0),
+        }
         out
     }
 
@@ -284,8 +291,12 @@ impl ZkRingSignature {
             1 => Some(RingProof::decode_from(&mut input)?),
             0 => None, _ => return Err(ZkRingError::Encoding("invalid bool")),
         };
+        let merkle_layers = match *take(&mut input,1)?.first().unwrap() {
+            1 => { let v = *take(&mut input,1)?.first().unwrap(); Some(v) },
+            0 => None, _ => return Err(ZkRingError::Encoding("invalid bool")),
+        };
 
-        Ok(Self { proof, ring_root: root, message_digest, link_tag, link_domain, signer_public_key, membership_proof })
+        Ok(Self { proof, ring_root: root, message_digest, link_tag, link_domain, signer_public_key, membership_proof, merkle_layers })
     }
 
     /// Encode as Base58 for text transports.
