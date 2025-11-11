@@ -1,7 +1,7 @@
-//! Components for the upcoming Halo2-based ring signature pipeline.
+//! Halo2-based constant-size ring signature (ZK-compressed bLSAG replacement).
 //!
-//! The module is intentionally split into several building blocks so that each
-//! piece can be implemented, audited, and tested in isolation:
+//! The module is organized into building blocks that can be audited and tested
+//! in isolation:
 //!
 //! - [`api`] exposes a high-level Rust surface similar to `nazgul`'s bLSAG
 //!   helpers.  Downstream callers will be able to switch between the
@@ -16,8 +16,14 @@
 //!   only exposes placeholder types so we can iterate without breaking the
 //!   crate for users who compile without the `halo2` feature.
 //!
-//! None of the modules contains production-ready logic yet; their role is to
-//! provide a clear structure for the upcoming implementation stages.
+//! Public inputs layout (plonk instances):
+//! - `message_digest` (Fp): 32-byte SHA3-256 mapped to field.
+//! - `ring_root` (Fp): Merkle root over leaves `Poseidon(x(pk), y(pk))`.
+//! - `link_tag` (Fp): `Poseidon(sk_base, domain, 'LTAG')` for domain-scoped linkability.
+//!
+//! Safety notes:
+//! - The circuit binds membership to the same `pk` used in `pk = sk·G`.
+//! - Host-side Merkle helpers reject invalid/identity keys under `halo2`.
 
 pub mod api;
 pub mod circuit;
