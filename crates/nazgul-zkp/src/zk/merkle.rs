@@ -151,7 +151,7 @@ fn fp_to_bytes(value: Fp) -> [u8; 32] {
 }
 
 #[cfg(feature = "halo2")]
-pub(crate) fn partial_root(member: &PublicKey, proof: &RingProof, layers: usize) -> Fp {
+pub fn partial_root(member: &PublicKey, proof: &RingProof, layers: usize) -> Fp {
     let mut hash = hash_leaf(member);
     let mut idx = proof.leaf_index();
     for (_level, sibling) in proof

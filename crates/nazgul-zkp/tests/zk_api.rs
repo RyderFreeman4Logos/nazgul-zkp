@@ -109,6 +109,15 @@ fn build_test_circuit(
 ) -> ZkRingCircuit {
     let sk = signers[index];
     let (root, proof) = ring_membership_proof(members, index).expect("valid proof");
+    // Align circuit public input root with the number of layers actually enforced.
+    let circuit_root = if let Some(limit) = layer_limit { 
+        if limit < MERKLE_DEPTH { 
+            let fp = nazgul_zkp::zk::merkle::partial_root(&members[index], &proof, limit); 
+            nazgul_zkp::zk::types::RingCommitment::from_bytes(fp.to_repr()) 
+        } else { 
+            root 
+        }
+    } else { root };
 
     let mut hasher = Sha3_256::new();
     hasher.update(b"zk-msg");
@@ -125,7 +134,7 @@ fn build_test_circuit(
     let message_field = message_field_from_digest_local(&message_digest);
     let domain_field = domain.to_field();
     let link_value = link_tag.to_field();
-    ZkRingCircuit::new(message_digest, *root.as_bytes())
+    ZkRingCircuit::new(message_digest, *circuit_root.as_bytes())
         .with_link_tag_field(link_value)
         .with_signer_point(members[index], signer_point)
         .with_signer_scalar(signer_scalar)
