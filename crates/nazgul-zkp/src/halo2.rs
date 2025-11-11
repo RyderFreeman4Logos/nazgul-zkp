@@ -18,16 +18,20 @@ use rand_core::{CryptoRng, RngCore};
 use std::{
     collections::HashMap,
     env,
+    sync::{Arc, Mutex},
+};
+#[cfg(not(target_arch = "wasm32"))]
+use std::{
     fs::{self, File},
     io::{self, BufReader, BufWriter},
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
 };
 use thiserror::Error;
 
 use crate::zk::{circuit::ZkRingCircuit, constants::merkle_layer_limit};
 
 const DEFAULT_K: u32 = 18;
+#[cfg(not(target_arch = "wasm32"))]
 const CACHE_FILENAME: &str = "params.bin";
 
 static PARAMS: OnceCell<Params<EqAffine>> = OnceCell::new();
@@ -65,6 +69,7 @@ pub enum Halo2Error {
     CacheIo(String),
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn cache_dir() -> PathBuf {
     let target_dir = env::var("CARGO_TARGET_DIR").unwrap_or_else(|_| "target".to_string());
     PathBuf::from(target_dir)
@@ -72,10 +77,12 @@ fn cache_dir() -> PathBuf {
         .join(format!("k{}", configured_k()))
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn params_path() -> PathBuf {
     cache_dir().join(CACHE_FILENAME)
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn read_cached_params(path: &Path) -> Result<Option<Params<EqAffine>>, Halo2Error> {
     match File::open(path) {
         Ok(file) => {
@@ -89,6 +96,7 @@ fn read_cached_params(path: &Path) -> Result<Option<Params<EqAffine>>, Halo2Erro
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn write_cached_params(path: &Path, params: &Params<EqAffine>) -> Result<(), Halo2Error> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|err| Halo2Error::CacheIo(err.to_string()))?;
@@ -100,6 +108,7 @@ fn write_cached_params(path: &Path, params: &Params<EqAffine>) -> Result<(), Hal
         .map_err(|err| Halo2Error::CacheIo(err.to_string()))
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn params() -> Result<&'static Params<EqAffine>, Halo2Error> {
     PARAMS.get_or_try_init(|| {
         let path = params_path();
@@ -112,6 +121,11 @@ fn params() -> Result<&'static Params<EqAffine>, Halo2Error> {
             }
         }
     })
+}
+
+#[cfg(target_arch = "wasm32")]
+fn params() -> Result<&'static Params<EqAffine>, Halo2Error> {
+    PARAMS.get_or_try_init(|| Ok(Params::<EqAffine>::new(configured_k())))
 }
 
 fn proving_key_for_layers(layers: Option<usize>) -> Result<Arc<ProvingKey<EqAffine>>, Halo2Error> {

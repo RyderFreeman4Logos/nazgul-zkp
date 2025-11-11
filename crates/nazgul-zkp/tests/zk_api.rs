@@ -84,6 +84,59 @@ fn halo2_ring_sign_and_verify_smoke() {
 
 #[cfg(feature = "halo2")]
 #[test]
+#[ignore = "slow"]
+fn merkle_sibling_tamper_detected_by_circuit() {
+    unsafe {
+        std::env::set_var("NAZGUL_ZKP_K", "10");
+        std::env::remove_var("NAZGUL_ZKP_PLACEHOLDER");
+    }
+    let (signers, members) = sample_members(4);
+    let index = 2usize;
+    let mut circuit = build_test_circuit(&members, &signers, index, Some(2));
+    // Tamper the first sibling in the path
+    if let Some((sib0, _)) = circuit.membership_path.get_mut(0) {
+        *sib0 += Fp::ONE;
+    }
+    assert!(halo2::debug_mock_prover(&circuit).is_err());
+}
+
+#[cfg(feature = "halo2")]
+#[test]
+#[ignore = "slow"]
+fn merkle_direction_bit_flip_detected() {
+    unsafe {
+        std::env::set_var("NAZGUL_ZKP_K", "10");
+        std::env::remove_var("NAZGUL_ZKP_PLACEHOLDER");
+    }
+    let (signers, members) = sample_members(4);
+    let index = 1usize;
+    let mut circuit = build_test_circuit(&members, &signers, index, Some(2));
+    if let Some((_, dir0)) = circuit.membership_path.get_mut(0) {
+        *dir0 = !*dir0; // flip left/right
+    }
+    assert!(halo2::debug_mock_prover(&circuit).is_err());
+}
+
+#[cfg(feature = "halo2")]
+#[test]
+#[ignore = "slow"]
+fn wrong_scalar_breaks_pk_relation() {
+    unsafe {
+        std::env::set_var("NAZGUL_ZKP_K", "10");
+        std::env::remove_var("NAZGUL_ZKP_PLACEHOLDER");
+    }
+    let (mut signers, members) = sample_members(3);
+    let index = 1usize;
+    let mut circuit = build_test_circuit(&members, &signers, index, Some(1));
+    // Replace signer scalar with a different one
+    signers[index] = SigningKey::from_scalar(pallas::Scalar::from(1234567u64));
+    circuit.signer_scalar = signers[index].to_scalar();
+    circuit.signer_scalar_base = circuit.signer_scalar.map(scalar_to_base_field_local);
+    assert!(halo2::debug_mock_prover(&circuit).is_err());
+}
+
+#[cfg(feature = "halo2")]
+#[test]
 #[ignore = "slow in CI"]
 fn halo2_merkle_two_layers_mock() {
     // Build a circuit that enforces exactly two Merkle layers and check with MockProver.
