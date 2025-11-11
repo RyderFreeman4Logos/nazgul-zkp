@@ -13,6 +13,8 @@ pub mod traits;
 pub mod zk;
 
 pub use blsag::BLSAG;
+#[cfg(feature = "halo2")]
+pub use zk::compat::ZkBLSAGCompat;
 pub use error::SignatureError;
 pub use keypair::KeyPair;
 pub use ring::{PrecomputedRingData, Ring};
