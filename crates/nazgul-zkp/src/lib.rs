@@ -20,3 +20,5 @@ pub use zk::{
     RingCommitment, RingProof, RingSigner, ZkRingSignature, ring_commit, ring_membership_proof,
     ring_membership_verify, ring_sign, ring_verify,
 };
+#[cfg(feature = "halo2")]
+pub use zk::api::PreparedMembership;

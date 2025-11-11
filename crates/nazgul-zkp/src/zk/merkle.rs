@@ -11,6 +11,8 @@ use super::constants::MERKLE_DEPTH;
 use super::types::{PublicKey, RingCommitment, RingProof};
 #[cfg(feature = "halo2")]
 use halo2_proofs::arithmetic::CurveAffine;
+#[cfg(feature = "halo2")]
+use pasta_curves::group::prime::PrimeCurveAffine as _;
 
 /// Hashes the entire ring into a single Poseidon root.
 pub fn commit_ring(members: &[PublicKey]) -> Result<RingCommitment, ZkRingError> {
@@ -96,8 +98,10 @@ fn build_levels(members: &[PublicKey]) -> Result<Vec<Vec<Fp>>, ZkRingError> {
         .iter()
         .map(|pk| {
             if let Some(point) = pk.to_affine() {
-                let coords = point.coordinates();
-                let coords = coords.unwrap();
+                if bool::from(point.is_identity()) {
+                    return Err(ZkRingError::InvalidInput("invalid public key"));
+                }
+                let coords = point.coordinates().unwrap();
                 let x = *coords.x();
                 let y = *coords.y();
                 Ok(poseidon_hash([x, y]))
@@ -133,7 +137,12 @@ fn build_levels(members: &[PublicKey]) -> Result<Vec<Vec<Fp>>, ZkRingError> {
 pub(crate) fn hash_leaf(pk: &PublicKey) -> Fp {
     // Leaf = Poseidon(x, y) where (x,y) are Pallas affine coordinates.
     if let Some(point) = pk.to_affine() {
+        // Identity point has no affine coordinates; treat as invalid/zero leaf.
+        if bool::from(point.is_identity()) {
+            return Fp::ZERO;
+        }
         let coords = point.coordinates();
+        // Safe unwrap due to non-identity guard.
         let coords = coords.unwrap();
         let x = *coords.x();
         let y = *coords.y();
