@@ -80,6 +80,16 @@ fn halo2_ring_sign_and_verify_smoke() {
         .expect("circuit witnesses should be valid");
 }
 
+#[cfg(feature = "halo2")]
+#[test]
+#[ignore = "slow in CI"]
+fn halo2_merkle_two_layers_mock() {
+    // Build a circuit that enforces exactly two Merkle layers and check with MockProver.
+    let (signers, members) = sample_members(4);
+    let circuit = build_test_circuit(&members, &signers, 2, Some(2));
+    halo2::debug_mock_prover(&circuit).expect("constraints must hold for two layers");
+}
+
 #[test]
 fn merkle_proof_roundtrip() {
     let members: Vec<_> = (0..5)
