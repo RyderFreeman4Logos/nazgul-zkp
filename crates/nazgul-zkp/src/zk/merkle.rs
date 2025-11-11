@@ -13,15 +13,12 @@ use super::types::{PublicKey, RingCommitment, RingProof};
 use halo2_proofs::arithmetic::CurveAffine;
 
 /// Hashes the entire ring into a single Poseidon root.
-pub fn commit_ring(members: &[PublicKey]) -> RingCommitment {
-    build_levels(members)
-        .map(|levels| {
-            let depth = levels.len().saturating_sub(1);
-            let missing = MERKLE_DEPTH.saturating_sub(depth);
-            let root = extend_root(levels.last().unwrap()[0], missing);
-            RingCommitment::from_bytes(fp_to_bytes(root))
-        })
-        .unwrap_or_else(RingCommitment::zero)
+pub fn commit_ring(members: &[PublicKey]) -> Result<RingCommitment, ZkRingError> {
+    let levels = build_levels(members)?;
+    let depth = levels.len().saturating_sub(1);
+    let missing = MERKLE_DEPTH.saturating_sub(depth);
+    let root = extend_root(levels.last().unwrap()[0], missing);
+    Ok(RingCommitment::from_bytes(fp_to_bytes(root)))
 }
 
 /// Produces the Merkle root and authentication path for the member at `index`.
@@ -36,7 +33,7 @@ pub fn prove_membership(
         return Err(ZkRingError::InvalidInput("member index out of range"));
     }
 
-    let levels = build_levels(members).expect("non-empty ring has levels");
+    let levels = build_levels(members)?;
     let mut siblings = Vec::with_capacity(MERKLE_DEPTH);
     let depth = levels.len().saturating_sub(1);
     if depth > MERKLE_DEPTH {
@@ -89,11 +86,27 @@ pub fn verify_membership(root: &RingCommitment, member: &PublicKey, proof: &Ring
     fp_to_bytes(hash) == *root.as_bytes()
 }
 
-fn build_levels(members: &[PublicKey]) -> Option<Vec<Vec<Fp>>> {
+fn build_levels(members: &[PublicKey]) -> Result<Vec<Vec<Fp>>, ZkRingError> {
     if members.is_empty() {
-        return None;
+        return Err(ZkRingError::InvalidInput("ring cannot be empty"));
     }
 
+    #[cfg(feature = "halo2")]
+    let mut leaves: Vec<Fp> = members
+        .iter()
+        .map(|pk| {
+            if let Some(point) = pk.to_affine() {
+                let coords = point.coordinates();
+                let coords = coords.unwrap();
+                let x = *coords.x();
+                let y = *coords.y();
+                Ok(poseidon_hash([x, y]))
+            } else {
+                Err(ZkRingError::InvalidInput("invalid public key"))
+            }
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    #[cfg(not(feature = "halo2"))]
     let mut leaves: Vec<Fp> = members.iter().map(hash_leaf).collect();
     let padded_len = leaves.len().next_power_of_two();
     leaves.resize(padded_len, Fp::ZERO);
@@ -113,7 +126,7 @@ fn build_levels(members: &[PublicKey]) -> Option<Vec<Vec<Fp>>> {
         levels.push(next);
     }
 
-    Some(levels)
+    Ok(levels)
 }
 
 #[cfg(feature = "halo2")]

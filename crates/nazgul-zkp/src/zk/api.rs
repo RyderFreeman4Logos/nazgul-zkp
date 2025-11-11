@@ -36,10 +36,7 @@ use sha3::{Digest, Sha3_256};
 ///
 /// The resulting root must be supplied to verifiers as a public input.
 pub fn ring_commit(members: &[PublicKey]) -> Result<RingCommitment, ZkRingError> {
-    if members.is_empty() {
-        return Err(ZkRingError::InvalidInput("ring cannot be empty"));
-    }
-    Ok(merkle::commit_ring(members))
+    merkle::commit_ring(members)
 }
 
 /// Configuration bundle passed to [`ring_sign`].
