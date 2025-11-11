@@ -28,11 +28,13 @@ use crate::zk::circuit::ZkRingCircuit;
 #[cfg(feature = "halo2")]
 use sha3::{Digest, Sha3_256};
 
-/// Computes the commitment that represents the current ring membership set.
+/// Computes the commitment (Merkle root) that represents the current ring membership set.
 ///
-/// The implementation is a placeholder that simply hashes the provided public
-/// keys.  It will be replaced by a Halo2-friendly Sinsemilla/Poseidon Merkle
-/// tree once the corresponding gadgets are wired up.
+/// - Leaf: Poseidon(x(pk), y(pk)) when `halo2` feature is enabled; otherwise
+///   SHA3-256 placeholder for non-Halo2 builds.
+/// - Internal nodes: Poseidon(left, right).
+///
+/// The resulting root must be supplied to verifiers as a public input.
 pub fn ring_commit(members: &[PublicKey]) -> Result<RingCommitment, ZkRingError> {
     if members.is_empty() {
         return Err(ZkRingError::InvalidInput("ring cannot be empty"));
@@ -72,6 +74,15 @@ impl<'a> RingSigner<'a> {
     }
 }
 
+/// Creates a zero-knowledge ring signature. Verification cost is constant in
+/// ring size (O(1)).
+///
+/// Inputs
+/// - `signing_key`: Pallas scalar of the signer.
+/// - `members`: Pallas public keys of the ring.
+/// - `member_index`: position of signer's pk in `members`.
+/// - `domain`: optional domain tag controlling linkability scope.
+/// - `message`: arbitrary bytes bound to the transcript.
 #[cfg(feature = "halo2")]
 pub fn ring_sign(ctx: RingSigner<'_>) -> Result<ZkRingSignature, ZkRingError> {
     let index = ctx
@@ -161,6 +172,12 @@ pub fn ring_sign(_: RingSigner<'_>) -> Result<ZkRingSignature, ZkRingError> {
     Err(ZkRingError::FeatureDisabled)
 }
 
+/// Verifies a zero-knowledge ring signature with constant-size Halo2 proof.
+///
+/// The verifier checks:
+/// - Merkle inclusion from `leaf = Poseidon(x(pk), y(pk))` to `ring_root`.
+/// - ECC relation `pk = sk·G` over Pallas.
+/// - Link relation `link_tag = Poseidon(sk_base, domain)`.
 #[cfg(feature = "halo2")]
 pub fn ring_verify(sig: &ZkRingSignature, message: &[u8]) -> Result<(), ZkRingError> {
     let link_tag = sig
