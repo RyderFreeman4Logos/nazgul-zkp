@@ -27,12 +27,13 @@
 
 pub mod api;
 pub mod circuit;
+#[cfg(feature = "halo2")]
+pub mod compat;
 pub mod constants;
 pub mod ecc;
 pub mod merkle;
-pub mod types;
 pub mod migration;
-pub mod compat;
+pub mod types;
 
 pub use api::{
     RingSigner, ring_commit, ring_membership_proof, ring_membership_verify, ring_sign, ring_verify,

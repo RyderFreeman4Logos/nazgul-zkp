@@ -243,7 +243,12 @@ pub fn ring_sign_with_prepared(
 
     let membership_path = prepared.proof.to_field_path_of_depth(MERKLE_DEPTH);
     let layer_limit = ctx.merkle_layers.or_else(merkle_layer_limit);
-    let circuit_root = circuit_ring_root(&ctx.members[index], &prepared.proof, &prepared.ring_root, layer_limit);
+    let circuit_root = circuit_ring_root(
+        &ctx.members[index],
+        &prepared.proof,
+        &prepared.ring_root,
+        layer_limit,
+    );
 
     let circuit = ZkRingCircuit::new(message_digest, *circuit_root.as_bytes())
         .with_link_tag_field(link_value)
@@ -271,7 +276,10 @@ pub fn ring_sign_with_prepared(
 }
 
 #[cfg(not(feature = "halo2"))]
-pub fn ring_sign_with_prepared(_: RingSigner<'_>, _: &PreparedMembership) -> Result<ZkRingSignature, ZkRingError> {
+pub fn ring_sign_with_prepared(
+    _: RingSigner<'_>,
+    _: &PreparedMembership,
+) -> Result<ZkRingSignature, ZkRingError> {
     Err(ZkRingError::FeatureDisabled)
 }
 
@@ -310,7 +318,10 @@ pub fn ring_verify(sig: &ZkRingSignature, message: &[u8]) -> Result<(), ZkRingEr
         return Err(ZkRingError::InvalidInput("invalid membership proof"));
     }
 
-    let layer_limit = sig.merkle_layers.map(|v| v as usize).or_else(merkle_layer_limit);
+    let layer_limit = sig
+        .merkle_layers
+        .map(|v| v as usize)
+        .or_else(merkle_layer_limit);
     let circuit_root = circuit_ring_root(signer_pk, membership, &sig.ring_root, layer_limit);
 
     let message_fp = field_from_hash_bytes(&sig.message_digest);
@@ -357,7 +368,10 @@ pub fn ring_membership_prepare(
     index: usize,
 ) -> Result<PreparedMembership, ZkRingError> {
     let (root, proof) = ring_membership_proof(members, index)?;
-    Ok(PreparedMembership { ring_root: root, proof })
+    Ok(PreparedMembership {
+        ring_root: root,
+        proof,
+    })
 }
 
 /// Derives the link tag/nullifier for the given signing key and domain.
@@ -405,6 +419,9 @@ fn circuit_ring_root(
 fn poseidon_link_value(scalar_base: Fp, domain: Fp) -> Fp {
     // Include a fixed domain-separator constant to avoid cross-protocol tag collisions.
     let sep = Fp::from(0x4C_54_41_47u64); // "LTAG"
-    NativePoseidonHash::<Fp, NativePoseidonSpec, NativePoseidonLen<3>, 3, 2>::init()
-        .hash([scalar_base, domain, sep])
+    NativePoseidonHash::<Fp, NativePoseidonSpec, NativePoseidonLen<3>, 3, 2>::init().hash([
+        scalar_base,
+        domain,
+        sep,
+    ])
 }

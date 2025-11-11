@@ -13,15 +13,15 @@ pub mod traits;
 pub mod zk;
 
 pub use blsag::BLSAG;
-#[cfg(feature = "halo2")]
-pub use zk::compat::ZkBLSAGCompat;
 pub use error::SignatureError;
 pub use keypair::KeyPair;
 pub use ring::{PrecomputedRingData, Ring};
+#[cfg(feature = "halo2")]
+pub use zk::api::PreparedMembership;
+pub use zk::api::ring_link;
+#[cfg(feature = "halo2")]
+pub use zk::compat::ZkBLSAGCompat;
 pub use zk::{
     RingCommitment, RingProof, RingSigner, ZkRingSignature, ring_commit, ring_membership_proof,
     ring_membership_verify, ring_sign, ring_verify,
 };
-pub use zk::api::ring_link;
-#[cfg(feature = "halo2")]
-pub use zk::api::PreparedMembership;

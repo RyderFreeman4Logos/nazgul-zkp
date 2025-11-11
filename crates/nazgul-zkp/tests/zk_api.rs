@@ -2,13 +2,12 @@
 use halo2_poseidon::{ConstantLength, Hash as PoseidonHash, P128Pow5T3};
 #[cfg(feature = "halo2")]
 use nazgul_zkp::halo2;
-use nazgul_zkp::zk::types::{DomainTag, PublicKey, RingProof, SigningKey};
-use nazgul_zkp::zk::types::ZkRingSignature;
 use nazgul_zkp::traits::Derivable;
-use sha3::Sha3_512;
 #[cfg(feature = "halo2")]
 #[allow(unused_imports)]
 use nazgul_zkp::zk::api::PreparedMembership;
+use nazgul_zkp::zk::types::ZkRingSignature;
+use nazgul_zkp::zk::types::{DomainTag, PublicKey, RingProof, SigningKey};
 #[cfg(feature = "halo2")]
 use nazgul_zkp::zk::{circuit::ZkRingCircuit, constants::MERKLE_DEPTH};
 use nazgul_zkp::{
@@ -24,6 +23,7 @@ use pasta_curves::{
 use rand_chacha::ChaCha20Rng;
 #[cfg(feature = "halo2")]
 use rand_core::SeedableRng;
+use sha3::Sha3_512;
 #[cfg(feature = "halo2")]
 use sha3::{Digest, Sha3_256};
 
@@ -109,7 +109,11 @@ fn halo2_ring_sign_with_prepared_smoke() {
     let (signers, members) = sample_members(3);
     let index = 1usize;
     let (root, proof) = nazgul_zkp::ring_membership_proof(&members, index).expect("proof");
-    assert!(nazgul_zkp::ring_membership_verify(&root, &members[index], &proof));
+    assert!(nazgul_zkp::ring_membership_verify(
+        &root,
+        &members[index],
+        &proof
+    ));
 
     // Reuse the existing builder with layer_limit=0, which matches the prepared root.
     let circuit = build_test_circuit(&members, &signers, index, Some(0));
@@ -204,13 +208,13 @@ fn merkle_proof_roundtrip() {
 #[test]
 fn signature_serde_roundtrip() {
     let sig = ZkRingSignature {
-        proof: vec![1,2,3,4,5],
-        ring_root: nazgul_zkp::zk::types::RingCommitment::from_bytes([42u8;32]),
-        message_digest: [7u8;32],
-        link_tag: Some(nazgul_zkp::zk::types::LinkTag::new([9u8;32])),
+        proof: vec![1, 2, 3, 4, 5],
+        ring_root: nazgul_zkp::zk::types::RingCommitment::from_bytes([42u8; 32]),
+        message_digest: [7u8; 32],
+        link_tag: Some(nazgul_zkp::zk::types::LinkTag::new([9u8; 32])),
         link_domain: Some(DomainTag::new(*b"domain-for-tests")),
-        signer_public_key: Some(PublicKey::from_bytes([11u8;32])),
-        membership_proof: Some(RingProof::new(3, vec![[5u8;32]; 2])),
+        signer_public_key: Some(PublicKey::from_bytes([11u8; 32])),
+        membership_proof: Some(RingProof::new(3, vec![[5u8; 32]; 2])),
         merkle_layers: Some(0),
     };
     let enc = sig.to_bytes();
@@ -222,8 +226,8 @@ fn signature_serde_roundtrip() {
 fn signature_base58_roundtrip() {
     let sig = ZkRingSignature {
         proof: vec![0xAA, 0xBB, 0xCC],
-        ring_root: nazgul_zkp::zk::types::RingCommitment::from_bytes([1u8;32]),
-        message_digest: [2u8;32],
+        ring_root: nazgul_zkp::zk::types::RingCommitment::from_bytes([1u8; 32]),
+        message_digest: [2u8; 32],
         link_tag: None,
         link_domain: None,
         signer_public_key: None,
@@ -237,7 +241,7 @@ fn signature_base58_roundtrip() {
 
 #[test]
 fn non_hardened_derivation_is_deterministic_and_changes_key() {
-    let parent = SigningKey::from_bytes([7u8;32]);
+    let parent = SigningKey::from_bytes([7u8; 32]);
     let child1: SigningKey = Derivable::derive_child::<Sha3_512>(&parent, b"path/0");
     let child2: SigningKey = Derivable::derive_child::<Sha3_512>(&parent, b"path/0");
     let child3: SigningKey = Derivable::derive_child::<Sha3_512>(&parent, b"path/1");
@@ -256,7 +260,7 @@ fn link_tag_links_across_messages_same_domain() {
     let sig1 = ZkRingSignature {
         proof: vec![],
         ring_root: nazgul_zkp::zk::types::RingCommitment::zero(),
-        message_digest: [0u8;32],
+        message_digest: [0u8; 32],
         link_tag: Some(tag),
         link_domain: Some(domain),
         signer_public_key: None,
@@ -268,7 +272,10 @@ fn link_tag_links_across_messages_same_domain() {
 
     // Different domain should not link
     let other_domain = DomainTag::new(*b"alt-domain-00000");
-    let sig3 = ZkRingSignature { link_domain: Some(other_domain), ..sig1.clone() };
+    let sig3 = ZkRingSignature {
+        link_domain: Some(other_domain),
+        ..sig1.clone()
+    };
     assert!(!nazgul_zkp::zk::api::ring_link(&sig1, &sig3));
 }
 
@@ -282,14 +289,16 @@ fn build_test_circuit(
     let sk = signers[index];
     let (root, proof) = ring_membership_proof(members, index).expect("valid proof");
     // Align circuit public input root with the number of layers actually enforced.
-    let circuit_root = if let Some(limit) = layer_limit { 
-        if limit < MERKLE_DEPTH { 
-            let fp = nazgul_zkp::zk::merkle::partial_root(&members[index], &proof, limit); 
-            nazgul_zkp::zk::types::RingCommitment::from_bytes(fp.to_repr()) 
-        } else { 
-            root 
+    let circuit_root = if let Some(limit) = layer_limit {
+        if limit < MERKLE_DEPTH {
+            let fp = nazgul_zkp::zk::merkle::partial_root(&members[index], &proof, limit);
+            nazgul_zkp::zk::types::RingCommitment::from_bytes(fp.to_repr())
+        } else {
+            root
         }
-    } else { root };
+    } else {
+        root
+    };
 
     let mut hasher = Sha3_256::new();
     hasher.update(b"zk-msg");

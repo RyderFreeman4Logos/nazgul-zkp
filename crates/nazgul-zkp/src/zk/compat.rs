@@ -11,14 +11,8 @@
 //! - A fixed domain tag is used by default to define the linkability scope.
 
 use crate::traits::{LinkRef, SignRef, VerifyRef};
-use crate::{
-    error::SignatureError,
-    ring::Ring,
-};
-use curve25519_dalek::{
-    constants::RISTRETTO_BASEPOINT_TABLE,
-    scalar::Scalar,
-};
+use crate::{error::SignatureError, ring::Ring};
+use curve25519_dalek::{constants::RISTRETTO_BASEPOINT_TABLE, scalar::Scalar};
 use sha3::digest::{Digest, generic_array::typenum::U64};
 
 #[cfg(feature = "halo2")]
@@ -37,7 +31,9 @@ pub struct ZkBLSAGCompat {
 
 impl ZkBLSAGCompat {
     #[cfg(feature = "halo2")]
-    fn domain() -> DomainTag { DomainTag::new(*b"N2P-COMPAT------") }
+    fn domain() -> DomainTag {
+        DomainTag::new(*b"N2P-COMPAT------")
+    }
 
     #[cfg(feature = "halo2")]
     fn map_ring(ring: &Ring) -> Vec<PublicKey> {
@@ -80,15 +76,14 @@ impl SignRef<Scalar> for ZkBLSAGCompat {
                 .position(|p| *p == signer_pub_ristretto)
                 .ok_or(SignatureError::SignerNotFound)?;
 
-            let pallas_sk: SigningKey = migration::pallas_from_ristretto_secret(
-                secret.to_bytes(),
-                Some(b"N2P-COMPAT"),
-            );
+            let pallas_sk: SigningKey =
+                migration::pallas_from_ristretto_secret(secret.to_bytes(), Some(b"N2P-COMPAT"));
             let mapped_members = Self::map_ring(ring);
 
             // Precompute membership for the mapped ring.
-            let prepared: PreparedMembership = zk_api::ring_membership_prepare(&mapped_members, index)
-                .map_err(|e| SignatureError::Halo2(e.to_string()))?;
+            let prepared: PreparedMembership =
+                zk_api::ring_membership_prepare(&mapped_members, index)
+                    .map_err(|e| SignatureError::Halo2(e.to_string()))?;
 
             let sig = zk_api::ring_sign_with_prepared(
                 zk_api::RingSigner::new(pallas_sk, &mapped_members, message)
@@ -114,15 +109,22 @@ impl VerifyRef for ZkBLSAGCompat {
         Hash: Digest<OutputSize = U64> + Clone + Default,
     {
         #[cfg(not(feature = "halo2"))]
-        { let _ = (signature, ring, message); return false; }
+        {
+            let _ = (signature, ring, message);
+            return false;
+        }
 
         #[cfg(feature = "halo2")]
         {
             // Ensure the provided ring maps to the same root to preserve legacy API semantics.
             let mapped_members = Self::map_ring(ring);
             if let Ok(root) = zk_api::ring_commit(&mapped_members) {
-                if root != signature.inner.ring_root { return false; }
-            } else { return false; }
+                if root != signature.inner.ring_root {
+                    return false;
+                }
+            } else {
+                return false;
+            }
             zk_api::ring_verify(&signature.inner, message).is_ok()
         }
     }
@@ -131,7 +133,10 @@ impl VerifyRef for ZkBLSAGCompat {
 impl LinkRef for ZkBLSAGCompat {
     fn link(signature_1: &Self, signature_2: &Self) -> bool {
         #[cfg(not(feature = "halo2"))]
-        { let _ = (signature_1, signature_2); return false; }
+        {
+            let _ = (signature_1, signature_2);
+            return false;
+        }
         #[cfg(feature = "halo2")]
         {
             zk_api::ring_link(&signature_1.inner, &signature_2.inner)

@@ -10,10 +10,11 @@
 //!   should be communicated to users: it yields a new key bound to the same
 //!   seed/secret, not a mathematical conversion.
 
+#[cfg(feature = "halo2")]
 use sha3::{Digest, Sha3_512};
 
 #[cfg(feature = "halo2")]
-use pasta_curves::{pallas, group::ff::Field as _};
+use pasta_curves::{group::ff::Field as _, pallas};
 #[cfg(feature = "halo2")]
 use rand_chacha::ChaCha20Rng;
 #[cfg(feature = "halo2")]
@@ -43,11 +44,15 @@ pub fn pallas_from_ristretto_secret(
 ) -> SigningKey {
     let mut hasher = Sha3_512::new();
     hasher.update(ristretto_secret_bytes);
-    if let Some(d) = domain { hasher.update(d); }
+    if let Some(d) = domain {
+        hasher.update(d);
+    }
     // 64-byte digest → 32-byte seed (xor-fold halves)
     let wide = hasher.finalize();
     let mut seed = [0u8; 32];
-    for i in 0..32 { seed[i] = wide[i] ^ wide[i + 32]; }
+    for i in 0..32 {
+        seed[i] = wide[i] ^ wide[i + 32];
+    }
     pallas_from_seed(seed)
 }
 

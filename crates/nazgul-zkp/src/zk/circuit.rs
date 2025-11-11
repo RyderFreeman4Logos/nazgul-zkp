@@ -19,6 +19,8 @@ use halo2_gadgets::{
     utilities::lookup_range_check::LookupRangeCheckConfig,
 };
 #[cfg(feature = "halo2")]
+use halo2_proofs::arithmetic::CurveAffine;
+#[cfg(feature = "halo2")]
 use halo2_proofs::{
     circuit::{AssignedCell, Layouter, SimpleFloorPlanner, Value},
     pasta::Fp,
@@ -36,7 +38,6 @@ use pasta_curves::{
     },
     pallas,
 };
-use halo2_proofs::arithmetic::CurveAffine;
 
 #[cfg(feature = "halo2")]
 use crate::zk::{
@@ -417,15 +418,17 @@ impl Circuit<Fp> for ZkRingCircuit {
                 Ok((x, y))
             },
         )?;
-        let poseidon_chip = Pow5Chip::<Fp, POSEIDON_WIDTH, POSEIDON_RATE>::construct(config.poseidon.clone());
-        let poseidon_hasher = Hash::<
-            Fp,
-            Pow5Chip<Fp, POSEIDON_WIDTH, POSEIDON_RATE>,
-            PoseidonSpec,
-            ConstantLength<2>,
-            POSEIDON_WIDTH,
-            POSEIDON_RATE,
-        >::init(poseidon_chip, layouter.namespace(|| "poseidon_leaf_init"))?;
+        let poseidon_chip =
+            Pow5Chip::<Fp, POSEIDON_WIDTH, POSEIDON_RATE>::construct(config.poseidon.clone());
+        let poseidon_hasher =
+            Hash::<
+                Fp,
+                Pow5Chip<Fp, POSEIDON_WIDTH, POSEIDON_RATE>,
+                PoseidonSpec,
+                ConstantLength<2>,
+                POSEIDON_WIDTH,
+                POSEIDON_RATE,
+            >::init(poseidon_chip, layouter.namespace(|| "poseidon_leaf_init"))?;
         let leaf_cell = poseidon_hasher.hash(
             layouter.namespace(|| "poseidon_leaf"),
             [x_cell.clone(), y_cell.clone()],
