@@ -108,11 +108,12 @@ fn build_test_circuit(
     message_digest.copy_from_slice(&digest);
 
     let domain = DomainTag::new(*b"domain-for-tests");
-    let link_tag = nazgul_zkp::zk::api::derive_link_tag(&sk, Some(domain));
+    let link_tag = nazgul_zkp::zk::api::derive_link_tag(&sk, Some(domain), &message_digest);
     let membership_path = proof.to_field_path_of_depth(MERKLE_DEPTH);
     let signer_point = members[index].to_affine().expect("valid pk");
     let signer_scalar = sk.to_scalar().expect("valid scalar");
     let signer_scalar_base = scalar_to_base_field_local(signer_scalar);
+    let message_field = message_field_from_digest_local(&message_digest);
     let domain_field = domain.to_field();
     let link_value = link_tag.to_field();
     ZkRingCircuit::new(message_digest, *root.as_bytes())
@@ -121,6 +122,7 @@ fn build_test_circuit(
         .with_signer_scalar(signer_scalar)
         .with_signer_scalar_base(signer_scalar_base)
         .with_link_domain(domain_field)
+        .with_message_field(message_field)
         .with_membership_path(membership_path)
         .with_merkle_layers(layer_limit)
 }
@@ -189,6 +191,14 @@ fn poseidon_merge_local(left: Fp, right: Fp) -> Fp {
 fn scalar_to_base_field_local(scalar: pallas::Scalar) -> Fp {
     let mut seed = [0u8; 32];
     seed.copy_from_slice(scalar.to_repr().as_ref());
+    let mut rng = ChaCha20Rng::from_seed(seed);
+    Fp::random(&mut rng)
+}
+
+#[cfg(feature = "halo2")]
+fn message_field_from_digest_local(digest: &[u8; 32]) -> Fp {
+    let mut seed = [0u8; 32];
+    seed.copy_from_slice(digest);
     let mut rng = ChaCha20Rng::from_seed(seed);
     Fp::random(&mut rng)
 }

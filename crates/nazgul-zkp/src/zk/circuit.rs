@@ -69,6 +69,7 @@ pub struct ZkRingCircuit {
     pub signer_scalar: Option<pallas::Scalar>,
     pub signer_scalar_base: Option<Fp>,
     pub link_domain: Option<Fp>,
+    pub message_field: Option<Fp>,
 }
 
 #[cfg(feature = "halo2")]
@@ -86,6 +87,7 @@ impl Default for ZkRingCircuit {
             signer_scalar: None,
             signer_scalar_base: None,
             link_domain: None,
+            message_field: None,
         }
     }
 }
@@ -105,11 +107,13 @@ impl ZkRingCircuit {
             .with_signer_scalar(pallas::Scalar::ONE)
             .with_signer_scalar_base(Fp::ZERO)
             .with_link_domain(Fp::ZERO)
+            .with_message_field(Fp::ZERO)
             .with_membership_path(vec![(Fp::ZERO, false); MERKLE_DEPTH])
             .with_merkle_layers(layers)
     }
 
     pub fn new(message_digest: [u8; 32], ring_root: [u8; 32]) -> Self {
+        let message_field = field_from_hash_bytes(&message_digest);
         Self {
             message_digest: field_from_hash_bytes(&message_digest),
             ring_root: field_from_canonical_bytes(&ring_root),
@@ -122,6 +126,7 @@ impl ZkRingCircuit {
             signer_scalar: None,
             signer_scalar_base: None,
             link_domain: None,
+            message_field: Some(message_field),
         }
     }
 
@@ -170,6 +175,11 @@ impl ZkRingCircuit {
         self
     }
 
+    pub fn with_message_field(mut self, value: Fp) -> Self {
+        self.message_field = Some(value);
+        self
+    }
+
     pub fn with_merkle_layers(mut self, layers: Option<usize>) -> Self {
         self.merkle_layers = layers;
         self
@@ -197,6 +207,9 @@ impl ZkRingCircuit {
         if self.link_domain.is_none() {
             return Err("link_domain");
         }
+        if self.message_field.is_none() {
+            return Err("message_field");
+        }
         Ok(())
     }
 
@@ -221,6 +234,7 @@ pub struct RingConfig {
     swap_selector: Selector,
     link_scalar: Column<Advice>,
     link_domain: Column<Advice>,
+    link_message: Column<Advice>,
     ecc: RingEccConfig,
     instances: [Column<Instance>; 3],
 }
@@ -261,6 +275,7 @@ impl Circuit<Fp> for ZkRingCircuit {
         let leaf = meta.advice_column();
         let link_scalar = meta.advice_column();
         let link_domain = meta.advice_column();
+        let link_message = meta.advice_column();
         let ecc_advices = [
             meta.advice_column(),
             meta.advice_column(),
@@ -298,6 +313,7 @@ impl Circuit<Fp> for ZkRingCircuit {
         meta.enable_equality(leaf);
         meta.enable_equality(link_scalar);
         meta.enable_equality(link_domain);
+        meta.enable_equality(link_message);
         meta.enable_equality(path_current);
         meta.enable_equality(path_sibling);
         meta.enable_equality(swap_left);
@@ -346,6 +362,7 @@ impl Circuit<Fp> for ZkRingCircuit {
             swap_selector,
             link_scalar,
             link_domain,
+            link_message,
             ecc,
             instances,
         }
@@ -496,7 +513,7 @@ impl Circuit<Fp> for ZkRingCircuit {
         if matches!(mode, CircuitMode::Full) {
             self.enforce_public_key_relation(&config, &mut layouter)?;
         }
-        self.enforce_link_tag_relation(&config, &mut layouter, &link_cell)?;
+        self.enforce_link_tag_relation(&config, &mut layouter, &link_cell, &message_cell)?;
 
         layouter.constrain_instance(current.cell(), config.instances[1], 0)?;
 
@@ -538,11 +555,13 @@ impl ZkRingCircuit {
         config: &RingConfig,
         layouter: &mut impl Layouter<Fp>,
         link_cell: &AssignedCell<Fp, Fp>,
+        message_cell: &AssignedCell<Fp, Fp>,
     ) -> Result<(), Error> {
         let scalar_base = Value::known(self.signer_scalar_base.expect("checked in ensure_ready"));
         let domain_value = Value::known(self.link_domain.expect("checked in ensure_ready"));
+        let message_value = Value::known(self.message_field.expect("checked in ensure_ready"));
 
-        let (scalar_cell, domain_cell) = layouter.assign_region(
+        let (scalar_cell, domain_cell, message_copy) = layouter.assign_region(
             || "link_prf_inputs",
             |mut region| {
                 let scalar = region.assign_advice(
@@ -557,7 +576,14 @@ impl ZkRingCircuit {
                     0,
                     || domain_value,
                 )?;
-                Ok((scalar, domain))
+                let message = region.assign_advice(
+                    || "link_message",
+                    config.link_message,
+                    0,
+                    || message_value,
+                )?;
+                region.constrain_equal(message.cell(), message_cell.cell())?;
+                Ok((scalar, domain, message))
             },
         )?;
 
@@ -567,13 +593,13 @@ impl ZkRingCircuit {
             Fp,
             Pow5Chip<Fp, POSEIDON_WIDTH, POSEIDON_RATE>,
             PoseidonSpec,
-            ConstantLength<2>,
+            ConstantLength<3>,
             POSEIDON_WIDTH,
             POSEIDON_RATE,
         >::init(chip, layouter.namespace(|| "link_poseidon_init"))?;
         let derived = hasher.hash(
             layouter.namespace(|| "link_poseidon_hash"),
-            [scalar_cell, domain_cell],
+            [scalar_cell, domain_cell, message_copy],
         )?;
         layouter.assign_region(
             || "link_tag equality",

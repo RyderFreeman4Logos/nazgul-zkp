@@ -154,6 +154,7 @@ pub struct ZkRingSignature {
     pub ring_root: RingCommitment,
     pub message_digest: [u8; 32],
     pub link_tag: Option<LinkTag>,
+    pub link_domain: Option<DomainTag>,
     pub signer_public_key: Option<PublicKey>,
     pub membership_proof: Option<RingProof>,
 }
@@ -165,6 +166,7 @@ impl ZkRingSignature {
             ring_root: RingCommitment::zero(),
             message_digest: [0u8; 32],
             link_tag: None,
+            link_domain: None,
             signer_public_key: None,
             membership_proof: None,
         }

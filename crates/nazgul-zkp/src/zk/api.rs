@@ -112,10 +112,11 @@ pub fn ring_sign(ctx: RingSigner<'_>) -> Result<ZkRingSignature, ZkRingError> {
     let digest = hasher.finalize();
     let mut message_digest = [0u8; 32];
     message_digest.copy_from_slice(&digest);
+    let message_field = field_from_hash_bytes(&message_digest);
 
+    let link_tag = derive_link_tag(&ctx.signing_key, ctx.domain, &message_digest);
+    let link_value = link_tag.to_field();
     let link_domain = ctx.domain.map(|d| d.to_field()).unwrap_or_else(Fp::zero);
-    let link_value = poseidon_link_value(signer_scalar_base, link_domain);
-    let link_tag = LinkTag::from_field(link_value);
 
     let membership_path = membership_proof.to_field_path_of_depth(MERKLE_DEPTH);
     #[cfg(feature = "halo2")]
@@ -137,6 +138,7 @@ pub fn ring_sign(ctx: RingSigner<'_>) -> Result<ZkRingSignature, ZkRingError> {
         .with_signer_scalar(signer_scalar)
         .with_signer_scalar_base(signer_scalar_base)
         .with_link_domain(link_domain)
+        .with_message_field(message_field)
         .with_membership_path(membership_path)
         .with_merkle_layers(layer_limit);
 
@@ -148,6 +150,7 @@ pub fn ring_sign(ctx: RingSigner<'_>) -> Result<ZkRingSignature, ZkRingError> {
         ring_root,
         message_digest,
         link_tag: Some(link_tag),
+        link_domain: ctx.domain,
         signer_public_key: Some(ctx.members[index]),
         membership_proof: Some(membership_proof),
     })
@@ -227,18 +230,31 @@ pub fn ring_membership_verify(
 
 /// Derives the link tag/nullifier for the given signing key and domain.
 #[cfg(feature = "halo2")]
-pub fn derive_link_tag(sk: &SigningKey, domain: Option<DomainTag>) -> LinkTag {
+pub fn derive_link_tag(
+    sk: &SigningKey,
+    domain: Option<DomainTag>,
+    message_digest: &[u8; 32],
+) -> LinkTag {
     if let Some(scalar) = sk.to_scalar() {
         let scalar_base = scalar_to_base_field(scalar);
         let domain_field = domain.map(|d| d.to_field()).unwrap_or_else(Fp::zero);
-        return LinkTag::from_field(poseidon_link_value(scalar_base, domain_field));
+        let message_field = field_from_hash_bytes(message_digest);
+        return LinkTag::from_field(poseidon_link_value(
+            scalar_base,
+            domain_field,
+            message_field,
+        ));
     }
     LinkTag::from_key_material(sk, domain)
 }
 
 /// Derives the link tag/nullifier for the given signing key and domain.
 #[cfg(not(feature = "halo2"))]
-pub fn derive_link_tag(sk: &SigningKey, domain: Option<DomainTag>) -> LinkTag {
+pub fn derive_link_tag(
+    sk: &SigningKey,
+    domain: Option<DomainTag>,
+    _message_digest: &[u8; 32],
+) -> LinkTag {
     LinkTag::from_key_material(sk, domain)
 }
 
@@ -259,7 +275,10 @@ fn circuit_ring_root(
 }
 
 #[cfg(feature = "halo2")]
-fn poseidon_link_value(scalar_base: Fp, domain: Fp) -> Fp {
-    NativePoseidonHash::<Fp, NativePoseidonSpec, NativePoseidonLen<2>, 3, 2>::init()
-        .hash([scalar_base, domain])
+fn poseidon_link_value(scalar_base: Fp, domain: Fp, message: Fp) -> Fp {
+    NativePoseidonHash::<Fp, NativePoseidonSpec, NativePoseidonLen<3>, 3, 2>::init().hash([
+        scalar_base,
+        domain,
+        message,
+    ])
 }
