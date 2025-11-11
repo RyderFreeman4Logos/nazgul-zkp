@@ -47,6 +47,7 @@ pub struct RingSigner<'a> {
     pub member_index: Option<usize>,
     pub domain: Option<DomainTag>,
     pub message: &'a [u8],
+    pub merkle_layers: Option<usize>,
 }
 
 impl<'a> RingSigner<'a> {
@@ -57,6 +58,7 @@ impl<'a> RingSigner<'a> {
             member_index: None,
             domain: None,
             message,
+            merkle_layers: None,
         }
     }
 
@@ -67,6 +69,14 @@ impl<'a> RingSigner<'a> {
 
     pub fn with_member_index(mut self, index: usize) -> Self {
         self.member_index = Some(index);
+        self
+    }
+
+    /// Overrides the number of Merkle layers enforced in-circuit (0 passes
+    /// the provided root through). If not set, falls back to the environment
+    /// variable `NAZGUL_ZKP_MERKLE_LAYERS` or the full depth.
+    pub fn with_merkle_layers(mut self, layers: usize) -> Self {
+        self.merkle_layers = Some(layers);
         self
     }
 }
@@ -115,7 +125,7 @@ pub fn ring_sign(ctx: RingSigner<'_>) -> Result<ZkRingSignature, ZkRingError> {
     }
 
     let (ring_root, membership_proof) = ring_membership_proof(ctx.members, index)?;
-    let layer_limit = merkle_layer_limit();
+    let layer_limit = ctx.merkle_layers.or_else(merkle_layer_limit);
     let circuit_root = circuit_ring_root(
         &ctx.members[index],
         &membership_proof,
@@ -231,7 +241,7 @@ pub fn ring_sign_with_prepared(
     let link_domain = ctx.domain.map(|d| d.to_field()).unwrap_or_else(Fp::zero);
 
     let membership_path = prepared.proof.to_field_path_of_depth(MERKLE_DEPTH);
-    let layer_limit = merkle_layer_limit();
+    let layer_limit = ctx.merkle_layers.or_else(merkle_layer_limit);
     let circuit_root = circuit_ring_root(&ctx.members[index], &prepared.proof, &prepared.ring_root, layer_limit);
 
     let circuit = ZkRingCircuit::new(message_digest, *circuit_root.as_bytes())

@@ -77,6 +77,19 @@ fn halo2_ring_sign_and_verify_quick() {
 
 #[cfg(feature = "halo2")]
 #[test]
+fn halo2_ring_sign_with_explicit_layers_zero() {
+    unsafe {
+        std::env::set_var("NAZGUL_ZKP_K", "12");
+    }
+    // Quick path: only build circuit and ensure witnesses ready under explicit 0 layers.
+    let (signers, members) = sample_members(3);
+    let index = 2usize;
+    let circuit = build_test_circuit(&members, &signers, index, Some(0));
+    circuit.ensure_ready().expect("witness ready");
+}
+
+#[cfg(feature = "halo2")]
+#[test]
 fn halo2_ring_sign_and_verify_smoke() {
     let (signers, members) = sample_members(3);
     let circuit = build_test_circuit(&members, &signers, 1, Some(0));
