@@ -347,6 +347,18 @@ pub fn ring_membership_verify(
     verify_membership(root, member, proof)
 }
 
+/// Prepares a membership proof bundle for reuse when signing multiple messages
+/// with the same ring/member. This is a thin convenience wrapper over
+/// `ring_membership_proof`.
+#[cfg(feature = "halo2")]
+pub fn ring_membership_prepare(
+    members: &[PublicKey],
+    index: usize,
+) -> Result<PreparedMembership, ZkRingError> {
+    let (root, proof) = ring_membership_proof(members, index)?;
+    Ok(PreparedMembership { ring_root: root, proof })
+}
+
 /// Derives the link tag/nullifier for the given signing key and domain.
 #[cfg(feature = "halo2")]
 pub fn derive_link_tag(sk: &SigningKey, domain: Option<DomainTag>) -> LinkTag {
