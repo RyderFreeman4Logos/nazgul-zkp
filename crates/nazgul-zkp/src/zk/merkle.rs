@@ -2,12 +2,15 @@ use halo2_poseidon::ConstantLength;
 use halo2_poseidon::{Hash, P128Pow5T3};
 use pasta_curves::Fp;
 use pasta_curves::group::ff::{Field, PrimeField};
+#[cfg(not(feature = "halo2"))]
 use sha3::{Digest, Sha3_256};
 
 use crate::error::ZkRingError;
 
 use super::constants::MERKLE_DEPTH;
 use super::types::{PublicKey, RingCommitment, RingProof};
+#[cfg(feature = "halo2")]
+use halo2_proofs::arithmetic::CurveAffine;
 
 /// Hashes the entire ring into a single Poseidon root.
 pub fn commit_ring(members: &[PublicKey]) -> RingCommitment {
@@ -113,7 +116,22 @@ fn build_levels(members: &[PublicKey]) -> Option<Vec<Vec<Fp>>> {
     Some(levels)
 }
 
+#[cfg(feature = "halo2")]
 pub(crate) fn hash_leaf(pk: &PublicKey) -> Fp {
+    // Leaf = Poseidon(x, y) where (x,y) are Pallas affine coordinates.
+    if let Some(point) = pk.to_affine() {
+        let coords = point.coordinates();
+        let coords = coords.unwrap();
+        let x = *coords.x();
+        let y = *coords.y();
+        return poseidon_hash([x, y]);
+    }
+    Fp::ZERO
+}
+
+#[cfg(not(feature = "halo2"))]
+pub(crate) fn hash_leaf(pk: &PublicKey) -> Fp {
+    // Fallback for non-halo2 builds: SHA3 → Fp (developer mode/testing only).
     let mut hasher = Sha3_256::new();
     hasher.update(pk.as_bytes());
     let digest = hasher.finalize();

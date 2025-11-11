@@ -145,13 +145,14 @@ fn halo2_merkle_two_layers_mock() {
     halo2::debug_mock_prover(&circuit).expect("constraints must hold for two layers");
 }
 
+#[cfg(feature = "halo2")]
 #[test]
 fn merkle_proof_roundtrip() {
-    let members: Vec<_> = (0..5)
+    // Build valid Pallas public keys to ensure Poseidon(x,y) leaf hashing is well-defined.
+    let members: Vec<_> = (1..=5)
         .map(|i| {
-            let mut bytes = [0u8; 32];
-            bytes[0] = i as u8;
-            PublicKey::from_bytes(bytes)
+            let sk = SigningKey::from_scalar(pallas::Scalar::from(i as u64));
+            sk.derive_public_key().expect("valid pk")
         })
         .collect();
 

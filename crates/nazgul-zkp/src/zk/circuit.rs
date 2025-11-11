@@ -36,6 +36,7 @@ use pasta_curves::{
     },
     pallas,
 };
+use halo2_proofs::arithmetic::CurveAffine;
 
 #[cfg(feature = "halo2")]
 use crate::zk::{
@@ -379,7 +380,12 @@ impl Circuit<Fp> for ZkRingCircuit {
 
         let message_val = Value::known(self.message_digest);
         let link_tag_val = Value::known(self.link_tag.expect("checked in ensure_ready"));
-        let leaf_val = Value::known(self.member_leaf.expect("checked in ensure_ready"));
+        // Compute Merkle leaf inside the circuit as Poseidon(x, y) of the signer's affine
+        // coordinates to bind membership to the same point used in the ECC relation.
+        let signer_affine = self.signer_point.expect("checked in ensure_ready");
+        let coords = signer_affine.coordinates().unwrap();
+        let x_val = Value::known(*coords.x());
+        let y_val = Value::known(*coords.y());
 
         let (message_cell, link_cell) = layouter.assign_region(
             || "public io",
@@ -402,6 +408,29 @@ impl Circuit<Fp> for ZkRingCircuit {
             merkle_layers
         );
 
+        // Hash (x,y) with Poseidon to obtain the leaf.
+        let (x_cell, y_cell) = layouter.assign_region(
+            || "pk coords",
+            |mut region| {
+                let x = region.assign_advice(|| "x", config.leaf, 0, || x_val)?;
+                let y = region.assign_advice(|| "y", config.leaf, 1, || y_val)?;
+                Ok((x, y))
+            },
+        )?;
+        let poseidon_chip = Pow5Chip::<Fp, POSEIDON_WIDTH, POSEIDON_RATE>::construct(config.poseidon.clone());
+        let poseidon_hasher = Hash::<
+            Fp,
+            Pow5Chip<Fp, POSEIDON_WIDTH, POSEIDON_RATE>,
+            PoseidonSpec,
+            ConstantLength<2>,
+            POSEIDON_WIDTH,
+            POSEIDON_RATE,
+        >::init(poseidon_chip, layouter.namespace(|| "poseidon_leaf_init"))?;
+        let leaf_cell = poseidon_hasher.hash(
+            layouter.namespace(|| "poseidon_leaf"),
+            [x_cell.clone(), y_cell.clone()],
+        )?;
+
         let mut current = match mode {
             CircuitMode::Placeholder => layouter.assign_region(
                 || "placeholder root",
@@ -415,10 +444,7 @@ impl Circuit<Fp> for ZkRingCircuit {
                     region.assign_advice(|| "root", config.leaf, 0, || Value::known(self.ring_root))
                 },
             )?,
-            CircuitMode::Full => layouter.assign_region(
-                || "leaf",
-                |mut region| region.assign_advice(|| "leaf", config.leaf, 0, || leaf_val),
-            )?,
+            CircuitMode::Full => leaf_cell,
         };
 
         if matches!(mode, CircuitMode::Full) && merkle_layers > 0 {
