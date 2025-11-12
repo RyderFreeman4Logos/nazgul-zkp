@@ -103,6 +103,51 @@ fn halo2_ring_sign_and_verify_smoke() {
 
 #[cfg(feature = "halo2")]
 #[test]
+fn verifier_uses_signature_merkle_layers() {
+    if std::env::var_os("NAZGUL_ZKP_RUN_PROOF_E2E").is_none() {
+        eprintln!("skip heavy proof test: set NAZGUL_ZKP_RUN_PROOF_E2E=1 to run");
+        return;
+    }
+    // Use a smaller k to keep the proof fast in CI.
+    unsafe {
+        std::env::set_var("NAZGUL_ZKP_K", "12");
+    }
+
+    let (signers, members) = sample_members(3);
+    let index = 1usize;
+
+    // Case 1: signature enforces 0 layers while environment requests 2.
+    unsafe {
+        std::env::set_var("NAZGUL_ZKP_MERKLE_LAYERS", "2");
+    }
+    let sig0 = nazgul_zkp::ring_sign(
+        nazgul_zkp::RingSigner::new(signers[index], &members, b"zk-msg")
+            .with_member_index(index)
+            .with_domain(DomainTag::new(*b"domain-for-tests"))
+            .with_merkle_layers(0),
+    )
+    .expect("sign with 0 layers");
+    // Flip env to a different value to ensure verifier ignores it.
+    unsafe {
+        std::env::set_var("NAZGUL_ZKP_MERKLE_LAYERS", "3");
+    }
+    nazgul_zkp::ring_verify(&sig0, b"zk-msg").expect("verifies regardless of env");
+
+    // Case 2: signature enforces 2 layers while environment requests 0.
+    unsafe {
+        std::env::set_var("NAZGUL_ZKP_MERKLE_LAYERS", "0");
+    }
+    let sig2 = nazgul_zkp::ring_sign(
+        nazgul_zkp::RingSigner::new(signers[index], &members, b"zk-msg")
+            .with_member_index(index)
+            .with_merkle_layers(2),
+    )
+    .expect("sign with 2 layers");
+    nazgul_zkp::ring_verify(&sig2, b"zk-msg").expect("verifies regardless of env");
+}
+
+#[cfg(feature = "halo2")]
+#[test]
 fn halo2_ring_sign_with_prepared_smoke() {
     // Use precomputed membership proof to build the circuit and satisfy MockProver.
     unsafe {

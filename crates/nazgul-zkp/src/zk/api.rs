@@ -328,13 +328,14 @@ pub fn ring_verify(sig: &ZkRingSignature, message: &[u8]) -> Result<(), ZkRingEr
     let root_fp = field_from_canonical_bytes(circuit_root.as_bytes());
     let tag_fp = field_from_canonical_bytes(link_tag.as_bytes());
 
-    halo2::verify_public_inputs(
+    halo2::verify_public_inputs_with_layers(
         message_fp,
         root_fp,
         tag_fp,
         &halo2::Proof {
             bytes: sig.proof.clone(),
         },
+        layer_limit,
     )
     .map_err(|err| ZkRingError::Halo2(err.to_string()))
 }

@@ -5,7 +5,9 @@
 //   cargo run -p nazgul-zkp --features halo2 --example mock
 
 #[cfg(not(feature = "halo2"))]
-fn main() { eprintln!("This example requires --features halo2"); }
+fn main() {
+    eprintln!("This example requires --features halo2");
+}
 
 #[cfg(feature = "halo2")]
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -13,8 +15,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     use nazgul_zkp::halo2;
     use nazgul_zkp::zk::circuit::ZkRingCircuit;
     use nazgul_zkp::zk::types::{DomainTag, PublicKey, SigningKey};
-    use pasta_curves::{pallas, Fp};
-use pasta_curves::group::ff::{PrimeField, Field};
+    use pasta_curves::group::ff::{Field, PrimeField};
+    use pasta_curves::{Fp, pallas};
 
     // Ring with 3 members (deterministic scalars for demo)
     let signers: Vec<_> = (1..=3)
@@ -35,9 +37,12 @@ use pasta_curves::group::ff::{PrimeField, Field};
     let signer_point = members[index].to_affine().unwrap();
     let signer_scalar = signers[index].to_scalar().unwrap();
     let signer_scalar_base = {
-        let mut bytes = [0u8; 32]; bytes.copy_from_slice(signer_scalar.to_repr().as_ref());
-        use rand_chacha::ChaCha20Rng; use rand_core::SeedableRng;
-        let mut rng = ChaCha20Rng::from_seed(bytes); Fp::random(&mut rng)
+        let mut bytes = [0u8; 32];
+        bytes.copy_from_slice(signer_scalar.to_repr().as_ref());
+        use rand_chacha::ChaCha20Rng;
+        use rand_core::SeedableRng;
+        let mut rng = ChaCha20Rng::from_seed(bytes);
+        Fp::random(&mut rng)
     };
 
     let membership_path = proof.to_field_path_of_depth(zk::zk::constants::MERKLE_DEPTH);
@@ -48,7 +53,12 @@ use pasta_curves::group::ff::{PrimeField, Field};
         .with_signer_scalar_base(signer_scalar_base)
         .with_link_domain(domain.to_field())
         .with_message_field({
-            let mut seed = [0u8; 32]; seed.copy_from_slice(&message); use rand_chacha::ChaCha20Rng; use rand_core::SeedableRng; let mut rng = ChaCha20Rng::from_seed(seed); Fp::random(&mut rng)
+            let mut seed = [0u8; 32];
+            seed.copy_from_slice(&message);
+            use rand_chacha::ChaCha20Rng;
+            use rand_core::SeedableRng;
+            let mut rng = ChaCha20Rng::from_seed(seed);
+            Fp::random(&mut rng)
         })
         .with_membership_path(membership_path)
         .with_merkle_layers(Some(2));

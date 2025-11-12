@@ -227,7 +227,8 @@ pub fn prove_witness_with_rng<R: RngCore + CryptoRng>(
 
     if env::var_os("NAZGUL_ZKP_DEBUG_MOCK").is_some()
         && let Ok([msg, root, tag]) = prepared.public_inputs()
-        && let Err(err) = verify_public_inputs(msg, root, tag, &proof)
+        && let Err(err) =
+            verify_public_inputs_with_layers(msg, root, tag, &proof, prepared.merkle_layers)
     {
         eprintln!("self-verify failure: {err}");
     }
@@ -241,16 +242,32 @@ pub fn verify_public_inputs(
     link_tag: Fp,
     proof: &Proof,
 ) -> Result<(), Halo2Error> {
+    // Backward-compatible wrapper that reads the layer limit from the
+    // environment, preserving the previous API surface.
+    let layer_limit = merkle_layer_limit();
+    verify_public_inputs_with_layers(message, ring_root, link_tag, proof, layer_limit)
+}
+
+/// Verifies a Halo2 proof with an explicit Merkle layer limit.
+///
+/// Callers should pass the layer limit attached to the signature (if present).
+/// If `None`, the full Merkle depth is enforced.
+pub fn verify_public_inputs_with_layers(
+    message: Fp,
+    ring_root: Fp,
+    link_tag: Fp,
+    proof: &Proof,
+    merkle_layers: Option<usize>,
+) -> Result<(), Halo2Error> {
     debug_log_inputs(
         "verify_public_inputs inputs",
         [message, ring_root, link_tag],
     );
-    let layer_limit = merkle_layer_limit();
     if env::var_os("NAZGUL_ZKP_DEBUG_MOCK").is_some() {
-        eprintln!("verify_public_inputs using layers={layer_limit:?}");
+        eprintln!("verify_public_inputs using layers={merkle_layers:?}");
     }
     let params = params()?;
-    let pk = proving_key_for_layers(layer_limit)?;
+    let pk = proving_key_for_layers(merkle_layers)?;
     let vk = pk.get_vk();
 
     let instances = public_instances([message, ring_root, link_tag]);
